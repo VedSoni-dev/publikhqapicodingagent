@@ -205,8 +205,10 @@ app.whenReady().then(async () => {
   register('refresh', refreshWallet);
   register('save-own', async (data: any) => {
     if (engine) throw new Error('Stop the current workspace before changing API connections.');
-    if (!data || typeof data.apiKey !== 'string' || !data.apiKey.trim() || typeof data.model !== 'string' || !data.model.trim() || data.model.length > 200) throw new Error('Enter a key and a model ID.');
-    const next = { baseURL: validateBaseURL(data.baseURL), apiKey: data.apiKey.trim(), model: data.model.trim() };
+    // An empty key keeps the saved one, so the base URL or model can change without pasting the key again.
+    const apiKey = typeof data?.apiKey === 'string' && data.apiKey.trim() ? data.apiKey.trim() : own?.apiKey;
+    if (!data || !apiKey || typeof data.model !== 'string' || !data.model.trim() || data.model.length > 200) throw new Error('Enter a key and a model ID.');
+    const next = { baseURL: validateBaseURL(data.baseURL), apiKey, model: data.model.trim() };
     if (data.remember && !safeStorage.isEncryptionAvailable()) throw new Error('Secure storage is unavailable. Uncheck Remember to use this key for this session only.');
     own = next;
     setChoice('own_key');

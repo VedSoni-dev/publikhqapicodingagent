@@ -62,7 +62,9 @@ The OpenCode workspace, embedded in Publik Code. **Account & usage** takes you b
 
 ## Get started
 
-You’ll need **Node.js 22.18+** and **Git**. The pinned OpenCode executable is downloaded for your platform; you don’t need to install OpenCode separately.
+**Download:** the [latest release](https://github.com/VedSoni-dev/publikhqapicodingagent/releases/latest) has a DMG for Apple Silicon Macs and an installer for Windows x64 (`Publik-Code-…-windows-x64.exe`). Neither is signed yet, so macOS and Windows SmartScreen will ask you to confirm the first launch.
+
+**From source:** you’ll need **Node.js 22.18+** and **Git**. The pinned OpenCode executable is downloaded for your platform; you don’t need to install OpenCode separately.
 
 ```sh
 git clone https://github.com/VedSoni-dev/publikhqapicodingagent.git
@@ -71,7 +73,9 @@ npm ci
 npm start
 ```
 
-Open **Your own API key**, enter your provider’s OpenAI-compatible endpoint and model, then choose a project folder. For a local model server, use its loopback endpoint.
+These four commands work the same in Terminal, PowerShell and Command Prompt. On Windows, don’t paste Bash scripts (`if [ … ]; then`) into PowerShell; run the lines above one at a time.
+
+Open **Your own API key**, enter your provider’s OpenAI-compatible endpoint and model, then press **Save connection**. The key field then says it is saved (the key itself is never shown again), and **Choose a project folder** unlocks. For a local model server, use its loopback endpoint.
 
 | Platform | Current status |
 |:---|:---|
