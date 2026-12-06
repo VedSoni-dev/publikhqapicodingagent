@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 let state;
 let tab = 'publik';
 let working = false;
+let shownOwn = null;
 const dollars = micros => `$${(micros / 1e6).toFixed(2)}`;
 let render = function (next) {
   state = next;
@@ -25,7 +26,16 @@ let render = function (next) {
   $('payment-link').hidden = !state.payment?.url;
   $('notice').hidden = !state.notice;
   $('notice').textContent = state.notice || '';
-  if (state.own) { $('base-url').value = state.own.baseURL; $('own-model').value = state.own.model; }
+  // Fill the form only when the saved connection changes; every render would otherwise undo what is being typed.
+  const ownKey = state.own ? `${state.own.baseURL}\n${state.own.model}` : null;
+  if (state.own && ownKey !== shownOwn) { $('base-url').value = state.own.baseURL; $('own-model').value = state.own.model; }
+  shownOwn = ownKey;
+  // A saved key is never sent back to this page, so say it is saved instead of showing an empty, required field.
+  const saved = state.provider === 'own' && state.own;
+  $('api-key').required = !saved;
+  $('api-key').placeholder = saved ? 'Saved. Paste a new key only to replace it' : 'Your API key';
+  $('own-saved').hidden = !saved;
+  $('own-saved').textContent = saved ? `Saved. Using ${state.own.model} at ${new URL(state.own.baseURL).host}. Next: choose a project folder below.` : '';
 };
 async function act(action) {
   if (working) return;
@@ -47,7 +57,14 @@ $('refresh').onclick = () => act(() => window.publik.refresh());
 $('link-account').onclick = () => act(() => window.publik.openLink(state.accountLink ? 'account' : 'dashboard'));
 $('payment-link').onclick = () => act(() => window.publik.openLink('payment'));
 $('switch-publik').onclick = () => act(() => window.publik.usePublik());
-$('own-panel').onsubmit = event => { event.preventDefault(); void act(async () => { const result = await window.publik.saveOwn({ baseURL: $('base-url').value, apiKey: $('api-key').value, model: $('own-model').value, remember: $('remember').checked }); $('api-key').value = ''; return result; }); };
+$('own-panel').onsubmit = event => {
+  event.preventDefault();
+  void act(async () => {
+    const result = await window.publik.saveOwn({ baseURL: $('base-url').value, apiKey: $('api-key').value, model: $('own-model').value, remember: $('remember').checked });
+    $('api-key').value = '';
+    return result;
+  }).then(() => { if (state?.provider === 'own') { $('open-project').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('open-project').focus(); } });
+};
 $('open-project').onclick = () => act(() => window.publik.launch($('tier').value));
 $('account').onclick = $('brand').onclick = () => act(() => window.publik.home());
 $('resume').onclick = () => act(() => window.publik.resume());

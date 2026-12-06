@@ -59,7 +59,14 @@ Then:
 2. **Link this computer** (Publik only) in your browser for $0.05 of free use, then come back and hit **Refresh**.
 3. **Open a project folder** you trust and ask for a change.
 
-**From source** (Node.js 22.19+, Git): `git clone`, `npm ci`, `npm start`. Source checkouts don't carry the Publik app token, so use your own key there. Details in the [developer guide](docs/DEVELOPMENT.md).
+**From source** (Node.js 22.19+, Git). These four lines work as-is in Terminal, PowerShell and Command Prompt; on Windows, don't paste Bash scripts (`if [ … ]; then`) into PowerShell. Details in the [developer guide](docs/DEVELOPMENT.md).
+
+```sh
+git clone https://github.com/VedSoni-dev/publikhqapicodingagent.git
+cd publikhqapicodingagent
+npm ci
+npm start
+```
 
 ## How it compares
 

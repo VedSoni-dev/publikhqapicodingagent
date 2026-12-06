@@ -19,7 +19,7 @@ npm ci
 npm start
 ```
 
-Source checkouts don't include the Publik app token (`publik-app-token.txt` is kept out of git), so from source use **Your own API key**, or set `PUBLIK_API_KEY`. Release builds include the token and connect to Publik with no key.
+The app opens with **Sign in with publik**, which needs the publik app token (`publik-app-token.txt`, committed to the repo and bundled into every build; it identifies the app, not a person). After signing in, choose a publik plan or **Use my own key**. For development, `PUBLIK_API_KEY` skips provisioning and `PUBLIK_ORIGIN` points the app at a local stand-in for publik (see `scripts/gate-smoke.ts`).
 
 1. Connect Publik after reading the first-run disclosure, or choose **Your own API key**.
 2. For Publik, open **Link this computer & pick a plan** in your browser ($0.05 free on first link). Return and refresh the balance.
