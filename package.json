@@ -18,7 +18,7 @@
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
     "test": "tsx --test test/*.test.ts",
-    "test:desktop": "npm run build && tsx scripts/desktop-smoke.ts",
+    "test:desktop": "npm run build && tsx scripts/gate-smoke.ts && tsx scripts/desktop-smoke.ts",
     "package:mac": "npm run build && electron-builder --mac --publish never",
     "package:win": "npm run build && electron-builder --win --x64 --publish never",
     "typecheck": "tsc --noEmit"
