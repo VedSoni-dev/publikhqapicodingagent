@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('publik', {
   state: () => invoke('state'), provision: (accepted: boolean) => invoke('provision', accepted),
   refresh: () => invoke('refresh'), saveOwn: (value: unknown) => invoke('save-own', value),
   usePublik: () => invoke('use-publik'), openLink: (kind: string) => invoke('open-link', kind),
-  launch: (tier: string) => invoke('launch', tier), home: () => invoke('home'),
+  launch: (tier: string, folder?: string) => invoke('launch', tier, folder), home: () => invoke('home'),
   resume: () => invoke('resume'), stop: () => invoke('stop'),
   prompt: (text: string, images: unknown[] = []) => invoke('prompt', text, images), abort: () => invoke('abort'),
   approve: (id: string, ok: boolean, always: boolean) => invoke('approve', id, ok, always),
@@ -22,5 +22,6 @@ contextBridge.exposeInMainWorld('publik', {
   onHistory: (callback: (value: unknown) => void) => ipcRenderer.on('history', (_event, value) => callback(value)),
   onState: (callback: (value: unknown) => void) => ipcRenderer.on('state', (_event, value) => callback(value)),
   onHome: (callback: () => void) => ipcRenderer.on('home', callback),
+  onSettings: (callback: () => void) => ipcRenderer.on('settings', callback),
   onWorkspace: (callback: () => void) => ipcRenderer.on('workspace', callback),
 });

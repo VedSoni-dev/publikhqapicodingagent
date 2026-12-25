@@ -1,6 +1,6 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, Menu, safeStorage } from 'electron';
-import { join, dirname } from 'node:path';
-import { readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
+import { app, BrowserWindow, ipcMain, dialog, shell, Menu, safeStorage, nativeTheme } from 'electron';
+import { join, dirname, basename, resolve as resolvePath, relative, isAbsolute } from 'node:path';
+import { readFileSync, writeFileSync, existsSync, realpathSync, statSync, accessSync, constants as fsConstants } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startGateway, safeLink, validateBaseURL, type GatewayEvent } from './gateway';
 import { startEngine, listSessions, renameSession, cleanImages, TIERS, THINK_LEVELS, type Engine, type EngineEvent, type Tier, type ThinkLevel } from './engine';
@@ -23,6 +23,59 @@ let mcp: McpStore;
 let mcpActive: string[] = [];
 let engineInfo: { sessionPath: string | null; name: string | null; contextFiles: string[] } | null = null;
 const pending = new Map<string, { tool: string; resolve: (ok: boolean) => void }>();
+/** An unanswered approval is declined after this long, so an unattended task cannot run something hours later. */
+const APPROVAL_TIMEOUT_MS = (() => { const test = process.env.PUBLIK_CODE_TEST === '1' ? Number(process.env.PUBLIK_CODE_APPROVAL_TIMEOUT_MS) : NaN; return Number.isFinite(test) && test > 0 ? test : 15 * 60_000; })();
+const MAX_RECENT = 6;
+let recent: string[] = [];
+const recentPath = () => join(app.getPath('userData'), 'recent.json');
+function loadRecent() {
+  try { const list = JSON.parse(readFileSync(recentPath(), 'utf8')); recent = Array.isArray(list) ? list.filter((p): p is string => typeof p === 'string').slice(0, MAX_RECENT) : []; } catch { recent = []; }
+}
+function pushRecent(folder: string) {
+  recent = [folder, ...recent.filter(p => p !== folder)].slice(0, MAX_RECENT);
+  try { writeFileSync(recentPath(), JSON.stringify(recent)); } catch { /* the list is a convenience */ }
+}
+/** Say plainly why a folder cannot be opened, before the engine starts. */
+function checkFolder(folder: string): string {
+  const name = basename(folder) || folder;
+  try {
+    const real = realpathSync(folder);
+    if (!statSync(real).isDirectory()) throw Object.assign(new Error('not a folder'), { code: 'ENOTDIR' });
+    accessSync(real, fsConstants.R_OK | fsConstants.X_OK);
+    return real;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EACCES' || code === 'EPERM') throw new Error(`Publik Code can't open "${name}". This computer hasn't given it access to that folder. Allow it in System Settings > Privacy & Security > Files & Folders, or choose another folder.`);
+    throw new Error(`Publik Code can't find "${name}". It may have been moved, renamed or deleted. Choose a folder again.`);
+  }
+}
+/** What an edit or write is about to change, read from disk, so the card can show line numbers and a real diff. */
+function previewFor(request: { tool: string; input: unknown }): unknown {
+  if (!workspace || (request.tool !== 'edit' && request.tool !== 'write')) return undefined;
+  const input = request.input as any;
+  if (typeof input?.path !== 'string') return undefined;
+  try {
+    const file = resolvePath(workspace, input.path.replace(/^@/, ''));
+    const inside = relative(workspace, file);
+    if (inside.startsWith('..') || isAbsolute(inside)) return undefined;
+    if (!existsSync(file)) return { exists: false };
+    const info = statSync(file);
+    if (!info.isFile() || info.size > 200_000) return undefined;
+    const text = readFileSync(file, 'utf8');
+    if (request.tool === 'write') return { exists: true, before: text };
+    const lines = text.split('\n');
+    const edits = (Array.isArray(input.edits) ? input.edits : []).map((e: any) => {
+      const old = String(e?.oldText ?? '');
+      const at = old ? text.indexOf(old) : -1;
+      if (at < 0 || text.indexOf(old, at + 1) >= 0) return null; // not found, or ambiguous: show it without line numbers
+      const line = text.slice(0, at).split('\n').length;
+      const count = old.split('\n').length;
+      const from = Math.max(0, line - 1 - 2);
+      return { line, contextStart: from + 1, before: lines.slice(from, line - 1), after: lines.slice(line - 1 + count, line - 1 + count + 2) };
+    });
+    return { exists: true, edits };
+  } catch { return undefined; }
+}
 const alwaysAllow = new Set<string>();
 let gateway: Awaited<ReturnType<typeof startGateway>> | undefined;
 let busy = false;
@@ -103,6 +156,7 @@ function publicState() {
     balanceMicros: walletBalance,
     balanceHeader: meter?.balance ?? null, chargeMicros: meter?.charge ?? null,
     cost: (() => { const c = costs.snapshot(); return c.turnMicros === null && !c.sessionMicros ? null : `Last task ${c.turnMicros === null ? 'n/a' : formatMicros(c.turnMicros)} · this chat ${formatMicros(c.sessionMicros)}`; })(),
+    recent: recent.map(path => ({ path, name: basename(path) || path })),
     thinking, mcpActive, sessionName: engineInfo?.name ?? null, contextFiles: contextLabels(),
     linked: claimed,
     accountLink: accountLink ?? safeLink(c?.claim_url),
@@ -130,7 +184,7 @@ async function settleCost() {
     if (tracker === costs) { emit({ type: 'cost', ...snapshot }); notify(); }
   } catch { /* the cost line is a convenience; the balance refreshes on the next call */ }
 }
-function emit(event: EngineEvent | { type: 'approval'; id: string; tool: string; input: unknown }) {
+function emit(event: EngineEvent | { type: 'approval'; id: string; tool: string; input: unknown; preview?: unknown; expiresInMs?: number } | { type: 'approval_expired'; id: string; afterMs: number }) {
   if (event.type === 'error') event = { ...event, message: cleanMessage(event.message) };
   if (event.type === 'settled') void settleCost();
   send('engine', event);
@@ -202,10 +256,11 @@ async function launch(selectedTier: string, mode: 'continue' | 'new' = 'continue
     try { target = await chooseFolder(); } finally { choosing = false; }
     if (!target) return publicState();
   }
+  const real = checkFolder(target); // before anything is stopped: a folder that cannot be opened leaves the current session alone
   busy = true; notify();
   try {
     await stopEngine();
-    workspace = realpathSync(target);
+    workspace = real;
     const mcpServers = await mcpForProject(workspace);
     mcpActive = mcpServers ? Object.keys(mcpServers) : [];
     tier = selectedTier as Tier;
@@ -223,11 +278,15 @@ async function launch(selectedTier: string, mode: 'continue' | 'new' = 'continue
       provider: provider.kind === 'own' ? 'own' : 'publik', model: provider.kind === 'own' ? own!.model : tier, session: mode, thinking, mcpServers, ...which,
       approve: request => {
         if (alwaysAllow.has(request.tool)) return Promise.resolve(true);
-        return new Promise<boolean>(resolve => { pending.set(request.id, { tool: request.tool, resolve }); emit({ type: 'approval', ...request }); });
+        return new Promise<boolean>(resolve => {
+          const timer = setTimeout(() => { if (pending.delete(request.id)) { emit({ type: 'approval_expired', id: request.id, afterMs: APPROVAL_TIMEOUT_MS }); resolve(false); } }, APPROVAL_TIMEOUT_MS);
+          pending.set(request.id, { tool: request.tool, resolve: ok => { clearTimeout(timer); resolve(ok); } });
+          emit({ type: 'approval', ...request, preview: previewFor(request) });
+        });
       },
       onEvent: emit,
     });
-    lastNotice = null;
+    lastNotice = null; pushRecent(workspace);
     costs = createCostTracker(); engineInfo = engine.info();
     send('history', engine.history());
     showWorkspace();
@@ -249,9 +308,12 @@ app.whenReady().then(async () => {
   claimed = gate.wallet.claim_state === 'claimed';
   walletBalance = gate.wallet.balance_micros;
   accountLink = safeLink(gate.wallet.top_up_url);
-  loadOwn();
+  loadOwn(); loadRecent();
   mcp = createMcpStore({ dir: join(app.getPath('userData'), 'pi'), cipher: { available: () => safeStorage.isEncryptionAvailable(), encrypt: t => safeStorage.encryptString(t), decrypt: b => safeStorage.decryptString(b) } });
-  window = new BrowserWindow({ width: 1240, height: 840, minWidth: 720, minHeight: 640, title: 'Publik Code', backgroundColor: '#f6f4ef', webPreferences: { preload: join(root, 'dist/preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  window = new BrowserWindow({ width: 1240, height: 840, minWidth: 720, minHeight: 600, title: 'Publik Code', backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#ffffff',
+    // macOS: content runs under the title bar and the traffic lights sit inside it. Windows keeps its normal frame.
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 20, y: 18 } } : {}),
+    webPreferences: { preload: join(root, 'dist/preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   gatePassed = true; gateWindow?.destroy(); // the app's window exists now, so closing the gate does not quit
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -289,7 +351,11 @@ app.whenReady().then(async () => {
     if (!link) throw new Error('No valid account link is available. Open your Publik dashboard.');
     await shell.openExternal(link);
   });
-  register('launch', (selected: string) => launch(selected));
+  register('launch', (selected: string, folder?: unknown) => {
+    // Only a folder from the recent list can be named by the page; anything else goes through the system folder picker.
+    if (folder !== undefined && (typeof folder !== 'string' || !recent.includes(folder))) throw new Error('Choose a project folder again.');
+    return launch(selected, 'continue', folder as string | undefined);
+  });
   register('new-chat', async () => { if (!workspace) throw new Error('Open a project first.'); return launch(tier, 'new', workspace); });
   register('prompt', async (text: unknown, images: unknown) => {
     if (!engine) throw new Error('Open a project first.');
@@ -350,7 +416,7 @@ app.whenReady().then(async () => {
   register('stop', async () => { await stopEngine(); showHome(); return publicState(); });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ label: app.name, submenu: [{ role: 'about' as const }, { type: 'separator' as const }, { role: 'quit' as const }] }] : []),
-    { label: 'File', submenu: [{ label: 'Account & usage', accelerator: 'CmdOrCtrl+,', click: showHome }, { label: 'Back to workspace', accelerator: 'CmdOrCtrl+Shift+O', click: showWorkspace }, { type: 'separator' }, { role: 'quit' }] },
+    { label: 'File', submenu: [{ label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => send('settings') }, { label: 'Back to workspace', accelerator: 'CmdOrCtrl+Shift+O', click: showWorkspace }, { type: 'separator' }, { role: 'quit' }] },
     { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
   ]));
   void window.loadURL(homeURL);
