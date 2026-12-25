@@ -3,7 +3,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-export const MAX_BODY = 4 * 1024 * 1024;
+/** Requests are small text, plus up to a few downscaled screenshots as base64 (the app caps those at 4 x 6 MB of base64). */
+export const MAX_BODY = 20 * 1024 * 1024;
 export function safeLink(value: unknown, publikOnly = true): string | null {
   if (typeof value !== 'string') return null;
   try {
@@ -42,7 +43,7 @@ export async function startGateway(options: {
       let size = 0;
       for await (const chunk of req) {
         size += chunk.length;
-        if (size >= MAX_BODY) { json(413, { error: { message: 'Keep requests under 4 MB. Reduce context or resize images.' } }); return; }
+        if (size >= MAX_BODY) { json(413, { error: { message: 'Keep requests under 20 MB. Reduce context or use smaller images.' } }); return; }
         chunks.push(chunk);
       }
       const body = Buffer.concat(chunks);

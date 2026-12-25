@@ -11,19 +11,25 @@ const temp = await realpath(await mkdtemp(join(tmpdir(), 'publik-code-desktop-')
 const workspace = join(temp, 'project');
 await mkdir(workspace);
 await writeFile(join(workspace, 'greet.js'), "export const greet = name => 'Hi ' + name;\n");
+await writeFile(join(workspace, 'AGENTS.md'), 'Keep answers short.\n');
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 const chunk = (delta: unknown, finish: string | null = null) => `data: ${JSON.stringify({ id: 's', object: 'chat.completion.chunk', created: 0, model: 'local-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
 const call = (id: string, name: string, args: unknown) => chunk({ role: 'assistant', tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }) + chunk({}, 'tool_calls');
 const say = (text: string) => chunk({ role: 'assistant', content: text }) + chunk({}, 'stop');
-const script = [
+const thinkReply = (reasoning: string, text: string) => chunk({ role: 'assistant', reasoning_content: reasoning }) + chunk({ content: text }) + chunk({}, 'stop');
+const bodies: any[] = [];
+const script: string[] = [
   call('c1', 'read', { path: 'greet.js' }),
   call('c2', 'edit', { path: 'greet.js', edits: [{ oldText: "'Hi ' + name", newText: '`Hello, ${name}!`' }] }),
   call('c3', 'bash', { command: 'rm -rf ./node_modules' }),
   say('Updated greet.js to use a template literal. I skipped the cleanup command.'),
 ];
 let calls = 0;
+const publikCalls: any[] = [];
+const readBody = async (req: any) => { let raw = ''; for await (const c of req) raw += c; try { return JSON.parse(raw || '{}'); } catch { return {}; } };
 const upstream = createServer(async (req, res) => {
-  for await (const _ of req) { /* drain */ }
+  bodies.push(await readBody(req));
   calls++;
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   res.end((script.shift() ?? say('ok')) + 'data: [DONE]\n\n');
@@ -33,7 +39,12 @@ const port = (upstream.address() as any).port;
 
 // Stand-in for publikhq.com: an already-claimed account with no plan, so the gate asks how to pay for AI.
 const publik = createServer(async (req, res) => {
-  for await (const _ of req) { /* drain */ }
+  const body = await readBody(req);
+  if (req.url === '/api/v1/chat/completions') { // the Publik provider path: a priced reply, like the real gateway
+    publikCalls.push(body);
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'x-publik-balance': '48500', 'x-publik-charge-micros': '1500' });
+    return res.end(say('Priced answer.') + 'data: [DONE]\n\n');
+  }
   res.setHeader('content-type', 'application/json');
   if (req.url === '/api/v1/installs') { res.writeHead(201); return res.end(JSON.stringify({ key: 'pk_desktop_not_real', install_id: '33333333-3333-4333-8333-333333333333', claim_url: 'http://127.0.0.1/claim' })); }
   if (req.url === '/api/v1/wallet') { res.writeHead(200); return res.end(JSON.stringify({ claim_state: 'claimed', claim_url: null, account: { handle: 'smoke' }, plan: { kind: 'none', label: null }, balance_micros: 0, top_up_url: 'http://127.0.0.1/wallet', linked_at: null })); }
@@ -83,15 +94,99 @@ try {
   await mkdir('artifacts', { recursive: true });
   await page.screenshot({ path: resolve('artifacts/desktop-workspace.png') });
   await expect(page.locator('#abort')).toBeHidden(); // the turn settled: no stuck Stop button
+  await expect(page.locator('#ws-context')).toContainText('AGENTS.md'); // Pi loaded the project's context file
+  const send = async (text: string) => { await page.getByLabel('Message').fill(text); await page.getByRole('button', { name: 'Send' }).click(); };
+
+  // Think control: the slash menu sets High, the request carries reasoning_effort, and thinking renders as a collapsed block.
+  await page.getByLabel('Message').fill('/think hi');
+  await expect(page.locator('#slash-menu li')).toHaveCount(1);
+  await page.getByLabel('Message').press('Enter');
+  await expect(page.locator('#ws-think')).toHaveValue('high');
+  script.push(thinkReply('Let me weigh this.', 'Answer after thinking.'));
+  await send('Why is greet friendlier?');
+  await expect(page.getByText('Answer after thinking.')).toBeVisible({ timeout: 30000 });
+  const block = page.locator('details.thinking');
+  await expect(block).toHaveCount(1);
+  await expect(block.locator('.body')).toBeHidden(); // collapsed until opened
+  await block.locator('summary').click();
+  await expect(block.locator('.body')).toHaveText('Let me weigh this.');
+  if (bodies.at(-1).reasoning_effort !== 'high') throw new Error('Think High did not reach the model request');
+  await page.locator('#ws-think').selectOption('off');
+  script.push(say('Short answer.'));
+  await send('And without thinking?');
+  await expect(page.getByText('Short answer.')).toBeVisible({ timeout: 30000 });
+  if (bodies.at(-1).reasoning_effort !== undefined) throw new Error('Think Off still sent a reasoning effort: ' + JSON.stringify(bodies.at(-1).reasoning_effort) + JSON.stringify(Object.keys(bodies.at(-1))));
+
+  // Images: the file picker, then a paste, each sent as an image_url part.
+  await page.setInputFiles('#file', { name: 'shot.png', mimeType: 'image/png', buffer: PNG });
+  await expect(page.locator('#attachments img')).toHaveCount(1);
+  script.push(say('I see a tiny image.'));
+  await send('What is in this screenshot?');
+  await expect(page.getByText('I see a tiny image.')).toBeVisible({ timeout: 30000 });
+  const sentImage = JSON.stringify(bodies.at(-1).messages.at(-1).content);
+  if (!sentImage.includes('"image_url"') || !sentImage.includes('data:image/jpeg;base64,')) throw new Error('The screenshot was not sent as an image input');
+  await page.getByLabel('Message').evaluate((box, b64) => {
+    const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const data = new DataTransfer(); data.items.add(new File([bytes], 'pasted.png', { type: 'image/png' }));
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, PNG.toString('base64'));
+  await expect(page.locator('#attachments img')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Remove image 1' }).click();
+  await expect(page.locator('#attachments')).toBeHidden();
+
+  // Sessions: name, list, rename, new chat, resume, fork.
+  await page.getByLabel('Message').fill('/name Smoke chat');
+  await page.getByLabel('Message').press('Enter'); // the menu offers "/name <text>" and fills it in
+  await page.getByLabel('Message').press('Enter'); // then the typed command runs
+  await expect(page.locator('#ws-name')).toHaveText('Smoke chat');
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await expect(page.locator('#sessions-list .session')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await page.getByLabel('Chat name').fill('Renamed smoke');
+  await page.getByLabel('Chat name').press('Enter');
+  await expect(page.locator('#sessions-list .title')).toHaveText('Renamed smoke');
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await expect(page.locator('#log .msg')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await expect(page.locator('#sessions-list .session')).toHaveCount(1); // the empty new chat is not saved yet
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await expect(page.getByText('Answer after thinking.')).toBeVisible({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await page.getByRole('button', { name: 'Fork' }).click();
+  await expect(page.getByText('Answer after thinking.')).toBeVisible({ timeout: 30000 });
+  script.push(say('Forked reply.'));
+  await send('Continue in the fork.');
+  await expect(page.getByText('Forked reply.')).toBeVisible({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await expect(page.locator('#sessions-list .session')).toHaveCount(2);
+  await expect(page.locator('#sessions-list')).toContainText('fork');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+  // Slash commands: /compact on a short chat says so; /model is a no-op for an own API.
+  await page.getByLabel('Message').fill('/compact');
+  await page.getByLabel('Message').press('Enter');
+  await expect(page.getByText('Nothing to compact yet: the chat is still short.')).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText('Conversation compacted.')).toHaveCount(0);
   await page.getByRole('button', { name: 'Close project' }).click();
   await expect(page.locator('#home')).toBeVisible();
   await expect(page.locator('#running-actions')).toBeHidden();
   await page.getByRole('button', { name: 'Publik balance', exact: true }).click();
   await page.getByRole('button', { name: 'Use Publik instead' }).click();
   await expect(page.getByText('Publik connected', { exact: true })).toBeVisible();
+  // Per-task cost: with Publik as the provider, the priced reply (charge header) shows under the task and in the bar.
+  await page.locator('#tier').selectOption('publik-fast');
+  await page.getByRole('button', { name: 'Choose a project folder' }).click();
+  await expect(page.locator('#workspace')).toBeVisible({ timeout: 30000 });
+  await send('Say something priced.');
+  await expect(page.getByText('Priced answer.')).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('.turn-cost')).toContainText('This task $0.0015 (1 model call)');
+  await expect(page.locator('#ws-cost')).toContainText('Last task $0.0015');
+  await expect(page.locator('#ws-balance')).toContainText('Balance $0.05');
+  if (publikCalls.length !== 1 || publikCalls[0].model !== 'publik-fast') throw new Error('The Publik path did not use the selected tier');
+  await page.getByRole('button', { name: 'Close project' }).click();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 850));
   await page.screenshot({ path: resolve('artifacts/desktop-narrow.png'), fullPage: true });
-  console.log('PASS: sign-in gate, onboarding, own-key connect, Pi workspace, approved edit applied, declined command blocked, close, provider switch, key redaction.');
+  console.log('PASS: sign-in gate, onboarding, own-key connect, Pi workspace, approved edit applied, declined command blocked, context chip, Think (reasoning effort + collapsible thinking), image attach and paste, sessions (name, list, rename, new, resume, fork), slash commands, per-task cost, close, provider switch, key redaction.');
 } finally {
   await app.close();
   upstream.closeAllConnections(); upstream.close();

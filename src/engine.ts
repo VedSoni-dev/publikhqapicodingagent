@@ -22,7 +22,7 @@ export type EngineEvent =
   | { type: 'turn_end' }
   | { type: 'settled'; aborted: boolean }
   | { type: 'error'; message: string }
-  | { type: 'compaction'; phase: 'start' | 'end' }
+  | { type: 'compaction'; phase: 'start' | 'end' | 'failed' }
   | { type: 'cost'; turnMicros: number | null; sessionMicros: number; calls: number; balanceMicros: number | null }
   | { type: 'retry'; attempt: number; maxAttempts: number; message: string };
 
@@ -189,7 +189,7 @@ export async function startEngine(options: EngineOptions) {
       case 'tool_execution_start': emit({ type: 'tool_start', id: event.toolCallId, tool: event.toolName, input: event.args }); break;
       case 'tool_execution_end': emit({ type: 'tool_end', id: event.toolCallId, tool: event.toolName, output: textOf(event.result), isError: Boolean(event.isError) }); break;
       case 'compaction_start': emit({ type: 'compaction', phase: 'start' }); break;
-      case 'compaction_end': emit({ type: 'compaction', phase: 'end' }); break;
+      case 'compaction_end': emit({ type: 'compaction', phase: event.result && !event.aborted && !event.errorMessage ? 'end' : 'failed' }); break;
       case 'auto_retry_start': emit({ type: 'retry', attempt: event.attempt, maxAttempts: event.maxAttempts, message: String(event.errorMessage ?? '') }); break;
       case 'agent_settled': emit({ type: 'settled', aborted: Boolean(event.aborted) }); break;
     }

@@ -187,7 +187,7 @@ test('requests at the body cap are rejected without reaching upstream', async t 
   assert.equal(Buffer.byteLength(body), MAX_BODY);
   const response = await request(body);
   assert.equal(response.status, 413);
-  assert.match((await response.json() as any).error.message, /under 4 MB/);
+  assert.match((await response.json() as any).error.message, /under 20 MB/);
   assert.equal(calls, 0);
 });
 
@@ -208,4 +208,21 @@ test('safeLink blocks non-HTTPS, credentials, and lookalike hosts', () => {
   }
   assert.equal(safeLink('https://own-provider.example/billing', false), 'https://own-provider.example/billing');
   assert.equal(safeLink('http://own-provider.example/billing', false), null);
+});
+
+test('a request carrying screenshots and reasoning settings (well over the old 4 MB cap) passes through untouched', async t => {
+  let received = '';
+  const { request } = await fixture(t, async (req, res) => {
+    for await (const chunk of req) received += chunk;
+    res.writeHead(200, { 'content-type': 'application/json', 'x-publik-charge-micros': '42' });
+    res.end('{}');
+  });
+  const image = Buffer.alloc(4 * 1024 * 1024, 7).toString('base64'); // ~5.6 MB of base64
+  const body = JSON.stringify({ model: 'publik-fast', reasoning_effort: 'high', messages: [{ role: 'user', content: [{ type: 'text', text: 'what is this?' }, { type: 'image_url', image_url: { url: `data:image/png;base64,${image}` } }] }] });
+  assert.ok(Buffer.byteLength(body) > 4 * 1024 * 1024);
+  const response = await request(body);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('x-publik-charge-micros'), '42');
+  await response.arrayBuffer();
+  assert.equal(received, body);
 });

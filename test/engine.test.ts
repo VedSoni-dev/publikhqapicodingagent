@@ -147,6 +147,9 @@ test('Think control: off sends no reasoning effort, high does; reasoning streams
   assert.equal(events.filter(e => e.type === 'thinking').map((e: any) => e.delta).join(''), 'weighing options');
   assert.equal(events.filter(e => e.type === 'text').map((e: any) => e.delta).join(''), 'quickcareful answer');
   assert.throws(() => engine.setThinking('extreme' as any));
+  assert.equal(engine.setThinking('off'), 'off');
+  await engine.prompt('three');
+  assert.equal(seen[2].reasoning_effort, undefined, 'turning Think back off stops sending reasoning_effort');
 });
 
 test('an attached image reaches the model as an image_url data URL; bad images are dropped', async t => {
