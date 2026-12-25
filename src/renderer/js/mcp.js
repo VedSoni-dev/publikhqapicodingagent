@@ -26,7 +26,7 @@ function renderList(view) {
     info.append(el('strong', null, s.name), el('code', null, s.url ?? [s.command, ...s.args].join(' ')));
     const keys = [...s.envKeys.map(k => `env ${k}`), ...s.headerKeys.map(k => `header ${k}`)];
     if (keys.length) info.append(el('span', 'hint', `Secrets stored: ${keys.join(', ')}`));
-    const remove = el('button', 'quiet danger small', 'Remove'); remove.type = 'button';
+    const remove = el('button', 'btn plain danger small', 'Remove'); remove.type = 'button';
     remove.onclick = () => act(async () => { renderList(await window.publik.mcpRemove(s.name)); });
     li.append(box, info, remove); list.append(li);
   }
