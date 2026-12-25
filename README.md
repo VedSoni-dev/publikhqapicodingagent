@@ -98,7 +98,7 @@ Publik Code is wired to the [Publik API](https://publikhq.com/skills/api.md) (`h
 - Requests go through a local loopback gateway, so the coding engine never sees your Publik or own key.
 - Only Publik tiers are sent (`publik-fast`, `publik-balanced`, `publik-smart`). `x-publik-*` headers keep the balance current.
 - An empty balance (HTTP 402) shows Publik's message and one top-up link; your own key keeps working.
-- Release builds pass Publik's built-app check: `PUBLIK_SELF_TEST=1 "Publik Code.app/Contents/MacOS/Publik Code"` → `publik self-test: ok publik-code 0.1.0`.
+- Release builds pass Publik's built-app check: `PUBLIK_SELF_TEST=1 "Publik Code.app/Contents/MacOS/Publik Code"` → `publik self-test: ok publik-code 0.1.1`.
 
 ## Privacy
 

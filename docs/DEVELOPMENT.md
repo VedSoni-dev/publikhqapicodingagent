@@ -6,7 +6,7 @@ Publik Code's engine is **built on [Pi](https://github.com/earendil-works/pi)** 
 
 ## Status
 
-v0.1.0. Publik provisioning is wired and self-tested from the packaged macOS app (`publik self-test: ok publik-code 0.1.0`). Builds are unsigned; Apple notarization and Windows code signing are not configured. The Windows installer is cross-built on macOS; interactive Windows behavior still needs a Windows laptop. GitHub-hosted CI is configured but currently blocked by a GitHub account billing lock.
+v0.1.1. Publik provisioning is wired and self-tested from the packaged macOS app (`publik self-test: ok publik-code 0.1.1`). Builds are unsigned; Apple notarization and Windows code signing are not configured. The Windows installer is cross-built on macOS; interactive Windows behavior still needs a Windows laptop. GitHub-hosted CI is configured but currently blocked by a GitHub account billing lock.
 
 ## Run from source
 
