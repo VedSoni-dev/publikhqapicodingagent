@@ -5,10 +5,13 @@ Every screenshot, video and GIF here comes from the real Publik Code app. Nothin
 | File | What it shows |
 |:---|:---|
 | `cover.png` | Listing cover (1200×630), rendered from `src/cover.html` around a real app screenshot by `scripts/render-cover.ts` (re-render with `03-agent-editing.png` once captured). |
-| `01-first-run.png` | First launch on a fresh computer: Publik disclosure, consent, own-key option. |
-| `02-publik-linking.png` | Publik provisioned on this computer: balance, Publik's cost disclosure, "Link this computer & pick a plan". |
-| `05-settings-own-key.png` | Bring-your-own-key settings. |
-| `03-agent-editing.png`, `04-diff-approval.png`, `demo.mp4`, `demo.gif` | Live `publik-balanced` task on a small **sample** project (captured with `MEDIA_LIVE=1`). |
+| `01-first-run.png` | First launch: connect Publik after reading the disclosure, or use your own key. |
+| `02-publik-linking.png` | Publik connected: balance and the open-a-project step. |
+| `05-settings-own-key.png` | Bring-your-own-key form. |
+| `03-agent-editing.png`, `04-diff-approval.png` | A task on a small **sample** project: a finished transcript, and an edit waiting for approval with line numbers. |
+| `06-bash-approval-dark.png`, `07-chats-dark.png`, `08-out-of-credit.png` | Dark mode: a risky command's approval card; the chats sidebar. Light: the out-of-credit message. |
+
+0.3.0 screenshots come from `scripts/capture-design.ts`, which uses scripted local servers (a sample project, no live model calls). `cover.png` is unchanged from 0.2.0. `demo.mp4` and `demo.gif` (older, live captures) are not in this folder.
 
 ## Re-capture
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0 — 2026-12-25
+
+A design pass: Publik Code now looks and behaves like a Mac app. Nothing about what the agent can do changed; the renderer, the approval card and a few main-process details did.
+
+### Changed
+- **Workspace layout.** A left sidebar (project name, New chat, saved chats with Resume, Fork and Rename, Settings, Close project), a transcript in a comfortable 720 px reading column, and the composer pinned at the bottom with the tier and Think chips and the balance and cost readout. On macOS the title bar is hidden inset with the traffic lights in the sidebar; Windows keeps its normal frame. Under 820 px the chats list becomes an overlay.
+- **Diffs.** One unified diff component for edits and writes: file path header with +/- counts, old and new line-number gutters, add and remove tinting, context lines read from the file on disk, overlapping edits merged, long writes collapsed behind "Show N more lines", and a write over an existing file diffed against what is there. Monospace is `ui-monospace, SF Mono, Menlo`.
+- **Approval card.** Inline in the transcript. Return allows and Esc declines only while the card itself has the keyboard, so a key meant for the composer cannot answer it (the card also ignores keys in its first half second and held keys, and only takes focus when the composer is empty). Shell commands show a plain risk hint (deletes files, needs admin rights, downloads and runs a script, rewrites git history, installs packages, uses the network, or runs with your permissions). "Allow for this session" now says what it covers; for commands it reads "Allow every command for this session" and warns that deletes and installs will run unasked.
+- **Home.** One calm path: connect (Publik or your own key), then pick a folder, with a recent-projects list. The Publik disclosure and cost sentence are kept, at a readable size. MCP moved into a Settings sheet (Cmd+, or the Settings button).
+- **States.** Designed empty, loading, offline, gateway down, out of credit (only the service's own message and its top-up link), a folder that is gone or not readable, and an approval that timed out. Red banners are replaced by calm inline messages; action errors appear in one message at the top of the window on any screen.
+- **Dark mode** with real tokens on `:root` (`prefers-color-scheme`), a system font stack (SF on macOS, Segoe UI Variable on Windows) and a spacing and type scale. `npm run check:contrast` checks every text pair in both themes (all pass WCAG AA).
+
+### Added
+- Approvals are declined after 15 minutes unanswered (`approval_expired`), and the card says nothing ran.
+- Recent projects (last six, stored in the app's data folder). A folder that is missing or not readable is reported before the current session is touched.
+- Assistant messages render fenced code blocks and inline code.
+- `scripts/capture-design.ts` puts the app in every state (scripted local servers, no live calls) and captures light and dark screenshots; `scripts/check-contrast.mjs`; unit tests for the diff, risk and error-classification logic.
+
+### Notes
+- Desktop smoke now covers the keyboard rules (Esc and Return on the card, the composer cannot answer it) and the timeout. Smoke labels changed: the home heading is "Publik Code", the sidebar lists chats without a "Chats" toggle, and Settings opens a sheet with a "Done" button.
+- Vibrancy is not used: translucent chrome could not be verified legible in both themes on this build.
+
 ## 0.2.0 — 2026-12-25
 
 Closes the main feature gaps: you can see what a task cost, turn thinking on, show the agent a screenshot, pick up old chats, drive the composer with `/` commands, and add MCP tools.

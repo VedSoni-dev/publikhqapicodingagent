@@ -32,7 +32,7 @@ Open a folder, say what you want changed, and watch the agent work. It reads you
 - **Runs on your laptop.** Your files stay where they are. Prompts and the code the agent reads go to the model provider you chose.
 
 <p align="center">
-  <img src="docs/media/02-publik-linking.png" alt="Publik Code connected to Publik: balance, cost disclosure, and the link-this-computer button." width="100%">
+  <img src="docs/media/04-diff-approval.png" alt="An edit waiting for approval: a unified diff with line numbers, Allow and Decline, and the chats sidebar." width="100%">
 </p>
 
 <details>
@@ -41,7 +41,11 @@ Open a folder, say what you want changed, and watch the agent work. It reads you
 
 | First run | Bring your own key |
 |:---:|:---:|
-| <img src="docs/media/01-first-run.png" alt="First run: connect Publik after reading the disclosure, or use your own key." width="100%"> | <img src="docs/media/05-settings-own-key.png" alt="Own-key settings: API base URL, key, model ID." width="100%"> |
+| <img src="docs/media/01-first-run.png" alt="First run: connect Publik after reading the disclosure, or use your own key." width="100%"> | <img src="docs/media/05-settings-own-key.png" alt="Own-key form: API base URL, key, model ID." width="100%"> |
+| **Connected to Publik** | **A finished task** |
+| <img src="docs/media/02-publik-linking.png" alt="Publik connected: balance and the open-a-project step." width="100%"> | <img src="docs/media/03-agent-editing.png" alt="A finished task: thinking, an applied edit, a declined command, and the task cost." width="100%"> |
+| **A risky command (dark)** | **Chats (dark)** |
+| <img src="docs/media/06-bash-approval-dark.png" alt="Approval card for a command that deletes files, with a risk hint and a wide-reaching session option." width="100%"> | <img src="docs/media/07-chats-dark.png" alt="The chats sidebar in dark mode." width="100%"> |
 
 </details>
 

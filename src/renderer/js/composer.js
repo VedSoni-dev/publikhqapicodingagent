@@ -1,5 +1,5 @@
 // composer.js — the message box: send, attach/paste/drop images, and the "/" command menu.
-import { $, el } from './util.js';
+import { $, el, clearError } from './util.js';
 import { getState } from './store.js';
 import { act } from './home.js';
 import { addMessage, setStreaming, startTurn } from './transcript.js';
@@ -28,7 +28,7 @@ async function prepare(file) {
   return { mimeType: 'image/jpeg', data: url.split(',')[1], url };
 }
 async function addFiles(files) {
-  $('error').hidden = true;
+  clearError();
   for (const file of files) {
     if (attachments.length >= MAX_IMAGES) { addMessage('error', `Attach up to ${MAX_IMAGES} images per message.`); break; }
     try { attachments.push(await prepare(file)); } catch (error) { addMessage('error', error.message); }
@@ -39,7 +39,7 @@ function renderAttachments() {
   const box = $('attachments'); box.replaceChildren(); box.hidden = attachments.length === 0;
   attachments.forEach((a, index) => {
     const wrap = el('span', 'attached'); const img = el('img', 'thumb'); img.src = a.url; img.alt = `Attached image ${index + 1}`;
-    const remove = el('button', 'quiet small', '×'); remove.type = 'button'; remove.setAttribute('aria-label', `Remove image ${index + 1}`);
+    const remove = el('button', null, '×'); remove.type = 'button'; remove.setAttribute('aria-label', `Remove image ${index + 1}`);
     remove.onclick = () => { attachments.splice(index, 1); renderAttachments(); };
     wrap.append(img, remove); box.append(wrap);
   });
@@ -50,7 +50,7 @@ export function sendPrompt(text) {
   if (!text.trim() && !attachments.length) return;
   const images = attachments.map(({ mimeType, data }) => ({ mimeType, data }));
   addMessage('user', text, attachments.map(a => a.url)); startTurn(); setStreaming(true);
-  $('input').value = ''; attachments = []; renderAttachments(); closeMenu();
+  $('input').value = ''; fit(); attachments = []; renderAttachments(); closeMenu();
   window.publik.prompt(text, images).catch(error => { addMessage('error', error.message); setStreaming(false); });
 }
 
@@ -80,6 +80,8 @@ const COMMANDS = [
   { name: 'chats', hint: 'Show saved chats for this project', run: () => toggleSessions(true) },
 ];
 let items = []; let active = 0;
+/** Grow the box with its text, up to a few lines. */
+function fit() { const box = $('input'); box.style.height = 'auto'; box.style.height = `${Math.min(box.scrollHeight, 200)}px`; }
 function closeMenu() { items = []; $('slash-menu').hidden = true; $('slash-menu').replaceChildren(); }
 /** What the menu should offer for the text typed so far. */
 export function menuItems(value) {
@@ -99,7 +101,7 @@ function renderMenu() {
   menu.hidden = items.length === 0;
 }
 function choose(item) {
-  if (item.run) { $('input').value = ''; closeMenu(); void item.run(); }
+  if (item.run) { $('input').value = ''; fit(); closeMenu(); void item.run(); }
   else { $('input').value = item.fill; refreshMenu(); $('input').focus(); }
 }
 function refreshMenu() { items = menuItems($('input').value); active = 0; renderMenu(); }
@@ -108,7 +110,7 @@ export function runCommandLine(text) {
   const m = /^\/([a-z]+)(?:\s+(.*))?$/s.exec(text.trim());
   const command = m && COMMANDS.find(c => c.name === m[1]);
   if (!command) return false;
-  $('input').value = ''; closeMenu();
+  $('input').value = ''; fit(); closeMenu();
   void command.run((m[2] || '').trim());
   return true;
 }
@@ -117,7 +119,7 @@ export function initComposer() {
   const input = $('input');
   const submit = () => { if (!runCommandLine(input.value)) sendPrompt(input.value); };
   $('composer').onsubmit = e => { e.preventDefault(); submit(); };
-  input.oninput = refreshMenu;
+  input.oninput = () => { fit(); refreshMenu(); };
   input.onkeydown = e => {
     if (items.length) {
       if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % items.length; renderMenu(); return; }

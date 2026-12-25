@@ -6,7 +6,7 @@ Publik Code's engine is **built on [Pi](https://github.com/earendil-works/pi)** 
 
 ## Status
 
-v0.2.0. Publik provisioning is wired and self-tested from the packaged macOS app (`publik self-test: ok publik-code 0.2.0`). Builds are unsigned; Apple notarization and Windows code signing are not configured. The Windows installer is cross-built on macOS; interactive Windows behavior still needs a Windows laptop. GitHub-hosted CI is configured but currently blocked by a GitHub account billing lock.
+v0.3.0. Publik provisioning is wired and self-tested from the packaged macOS app (`publik self-test: ok publik-code 0.3.0`). Builds are unsigned; Apple notarization and Windows code signing are not configured. The Windows installer is cross-built on macOS; interactive Windows behavior still needs a Windows laptop. GitHub-hosted CI is configured but currently blocked by a GitHub account billing lock.
 
 ## Run from source
 
@@ -55,7 +55,11 @@ Pi sees only the loopback URL and a per-launch token. Pi's state (sessions) live
 
 ## Renderer structure
 
-`src/renderer/index.html` + `style.css` + `js/*.js` (ES modules, bundled to `dist/renderer/app.js` by `npm run build`; the page loads that file). `store.js` holds one state object with `subscribe`; main-process state arrives over IPC and is merged into it. `home.js` (first screen, `act()` runner), `transcript.js` (log, tool cards, approvals, thinking, cost line, workspace bar), `composer.js` (send, images, `/` menu), `sessions.js` (chats panel), `mcp.js` (MCP card). Element ids are used by `scripts/desktop-smoke.ts`; keep them when restyling.
+`src/renderer/index.html` + `style.css` + `js/*.js` (ES modules, bundled to `dist/renderer/app.js` by `npm run build`; the page loads that file). `store.js` holds one state object with `subscribe`; main-process state arrives over IPC and is merged into it. `home.js` (first screen, recent projects, `act()` runner), `transcript.js` (log, thinking, cost line, composer chips), `tools.js` (tool cards, the approval card, the shell risk hint), `diff.js` (unified diff), `notice.js` (failure messages in plain words), `composer.js` (send, images, `/` menu), `sessions.js` (sidebar: project and chats), `settings.js` + `mcp.js` (the Settings sheet and MCP servers). Element ids are used by `scripts/desktop-smoke.ts`; keep them when restyling.
+
+## Design (0.3.0)
+
+All colour, type and spacing come from tokens at the top of `style.css` (`:root`, redefined under `prefers-color-scheme: dark`); nothing below them hard-codes a colour. `npm run check:contrast` checks the text pairs in both themes. macOS uses `titleBarStyle: 'hiddenInset'`: chrome strips are `.drag` regions and controls inside them are `no-drag`; other platforms keep the native frame. The approval card takes Return and Esc only on itself (never from the composer), and an unanswered one is declined after 15 minutes (`PUBLIK_CODE_APPROVAL_TIMEOUT_MS` shortens that in test mode). To see every state, light and dark, without a live call: `npx tsx scripts/capture-design.ts` (writes `artifacts/design-shots/after`).
 
 ## Features in 0.2.0
 
