@@ -66,11 +66,14 @@ env.PUBLIK_CODE_TEST_WORKSPACE = workspace;
 env.PUBLIK_CODE_TEST_MCP_TRUST = 'yes'; // answers the per-project MCP trust prompt in test mode only
 const executablePath = process.env.PUBLIK_CODE_PACKAGED_EXECUTABLE;
 const app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: [...(executablePath ? [] : ['.']), `--user-data-dir=${join(temp, 'profile')}`], env });
+app.process().stderr?.on('data', d => { if (process.env.SMOKE_APP_LOG) process.stderr.write(`[app] ${d}`); });
+app.process().stdout?.on('data', d => { if (process.env.SMOKE_APP_LOG) process.stderr.write(`[app] ${d}`); });
 try {
   const gate = await app.firstWindow();
   await expect(gate.getByRole('heading', { name: 'Choose how to pay for AI' })).toBeVisible({ timeout: 15000 });
+  const windowOpened = app.waitForEvent('window'); // listen before the click: the window can open immediately
   await gate.getByRole('link', { name: 'Use my own key' }).click({ noWaitAfter: true });
-  const page = await app.waitForEvent('window');
+  const page = await windowOpened;
   await expect(page.getByRole('heading', { name: 'Make something worth shipping.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Choose a project folder' })).toBeDisabled();
   await page.getByRole('button', { name: 'Your own API key' }).click();
@@ -178,7 +181,16 @@ try {
   await page.locator('#mcp-args').fill(resolve('test/fixtures/mcp-echo.mjs'));
   await page.locator('#mcp-env').fill('FAKE_SECRET=hunter2');
   await page.getByRole('button', { name: 'Save server' }).click();
-  await expect(page.locator('#mcp-list')).toContainText('Secrets stored: env FAKE_SECRET');
+  // Secure storage can be missing (an unsigned packaged app with an isolated HOME has no keychain). The app must then refuse to save secrets.
+  const secure = await page.locator('#mcp-note').isHidden();
+  if (secure) {
+    await expect(page.locator('#mcp-list')).toContainText('Secrets stored: env FAKE_SECRET');
+  } else {
+    await expect(page.locator('#error')).toContainText('Secure storage is unavailable');
+    await page.locator('#mcp-env').fill('');
+    await page.getByRole('button', { name: 'Save server' }).click();
+    await expect(page.locator('#mcp-list')).toContainText('fake');
+  }
   await expect(page.locator('#mcp-list')).not.toContainText('hunter2');
   await page.getByRole('button', { name: 'Return to current workspace →' }).click();
   await page.getByRole('button', { name: 'New chat' }).click(); // reopens the project with the server (trust is auto-answered in test mode)
@@ -188,7 +200,7 @@ try {
   await expect(page.getByText('Allow mcp__fake__echo?')).toBeVisible({ timeout: 60000 });
   await page.getByRole('button', { name: 'Allow', exact: true }).click();
   await expect(page.getByText('The server said hello.')).toBeVisible({ timeout: 30000 });
-  await expect(page.getByText(/echo: ping \(secret arrived\)/)).toBeAttached();
+  await expect(page.getByText(secure ? /echo: ping \(secret arrived\)/ : /echo: ping \(secret missing\)/)).toBeAttached();
   const userData = join(temp, 'profile', 'pi');
   for (const name of await readdir(userData)) if (/^mcp/.test(name) && (await readFile(join(userData, name), 'utf8').catch(() => '')).includes('hunter2')) throw new Error(`${name} holds a plaintext secret`);
 
