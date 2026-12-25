@@ -210,7 +210,7 @@ test('safeLink blocks non-HTTPS, credentials, and lookalike hosts', () => {
   assert.equal(safeLink('http://own-provider.example/billing', false), null);
 });
 
-test('a request carrying screenshots and reasoning settings (well over the old 4 MB cap) passes through untouched', async t => {
+test('a request carrying screenshots (well over the old 4 MB cap) passes through untouched', async t => {
   let received = '';
   const { request } = await fixture(t, async (req, res) => {
     for await (const chunk of req) received += chunk;
@@ -218,11 +218,24 @@ test('a request carrying screenshots and reasoning settings (well over the old 4
     res.end('{}');
   });
   const image = Buffer.alloc(4 * 1024 * 1024, 7).toString('base64'); // ~5.6 MB of base64
-  const body = JSON.stringify({ model: 'publik-fast', reasoning_effort: 'high', messages: [{ role: 'user', content: [{ type: 'text', text: 'what is this?' }, { type: 'image_url', image_url: { url: `data:image/png;base64,${image}` } }] }] });
+  const body = JSON.stringify({ model: 'publik-fast', messages: [{ role: 'user', content: [{ type: 'text', text: 'what is this?' }, { type: 'image_url', image_url: { url: `data:image/png;base64,${image}` } }] }] });
   assert.ok(Buffer.byteLength(body) > 4 * 1024 * 1024);
   const response = await request(body);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('x-publik-charge-micros'), '42');
   await response.arrayBuffer();
   assert.equal(received, body);
+});
+
+test('Think: Publik requests with a reasoning effort also ask for the readable reasoning; other requests and own APIs are untouched', async t => {
+  const received: any[] = [];
+  const handler = async (req: any, res: any) => { let raw = ''; for await (const c of req) raw += c; received.push(raw); res.end('{}'); };
+  const publik = await fixture(t, handler);
+  await (await publik.request(JSON.stringify({ model: 'publik-smart', reasoning_effort: 'high' }))).arrayBuffer();
+  await (await publik.request(JSON.stringify({ model: 'publik-smart' }))).arrayBuffer();
+  assert.deepEqual(JSON.parse(received[0]), { model: 'publik-smart', reasoning_effort: 'high', include_reasoning: true });
+  assert.equal(received[1], JSON.stringify({ model: 'publik-smart' }));
+  const own = await fixture(t, handler, false);
+  await (await own.request(JSON.stringify({ model: 'gpt-x', reasoning_effort: 'high' }))).arrayBuffer();
+  assert.equal(received[2], JSON.stringify({ model: 'gpt-x', reasoning_effort: 'high' }));
 });

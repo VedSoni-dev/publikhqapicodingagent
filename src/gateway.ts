@@ -52,9 +52,13 @@ export async function startGateway(options: {
       if (options.publik && !['publik-fast', 'publik-balanced', 'publik-smart'].includes(parsed.model)) {
         return json(400, { error: { message: 'Choose a Publik model tier.' } });
       }
+      // Publik's smart tier returns only an encrypted reasoning blob unless asked for the readable summary; balanced
+      // returns text either way and fast ignores reasoning. Ask for the text whenever the app turned Think on.
+      const outgoing = options.publik && typeof parsed.reasoning_effort === 'string' && parsed.include_reasoning === undefined
+        ? Buffer.from(JSON.stringify({ ...parsed, include_reasoning: true })) : body;
       const upstream = await fetch(`${baseURL}/chat/completions`, {
         method: 'POST', headers: { authorization: `Bearer ${options.apiKey}`, 'content-type': 'application/json' },
-        body, signal: abort.signal, redirect: 'error',
+        body: outgoing, signal: abort.signal, redirect: 'error',
       });
       if (options.publik) {
         options.onEvent?.({ type: 'meter', balance: upstream.headers.get('x-publik-balance'), charge: upstream.headers.get('x-publik-charge-micros'), reserved: upstream.headers.get('x-publik-reserved-micros'), usage: upstream.headers.get('x-publik-week-used'), budget: upstream.headers.get('x-publik-week-budget'), reset: upstream.headers.get('x-publik-week-reset') });

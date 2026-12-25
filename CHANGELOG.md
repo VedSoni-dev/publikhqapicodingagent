@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.0 — 2026-12-25
+
+Closes the main feature gaps: you can see what a task cost, turn thinking on, show the agent a screenshot, pick up old chats, drive the composer with `/` commands, and add MCP tools.
+
+### Added
+- **Per-task cost.** Each task shows what it cost and your balance afterwards (`This task $0.0038 (5 model calls)`), plus "last task / this chat" in the workspace bar. Publik does not send a final charge on streamed replies, so the cost is the balance before the task (balance header plus the hold) minus the wallet read once the task settles; an explicit `x-publik-charge-micros` is used when present. Checked live: the line matched the wallet's own balance change to the micro-dollar.
+- **Think control** (Off / Low / High) in the workspace bar and as `/think`. Reasoning streams into a collapsible "Thinking" block. Publik Balanced and Smart reason; Fast ignores it (the bar says so). The gateway adds `include_reasoning` to Publik requests that ask for reasoning, because Smart otherwise returns only an encrypted blob.
+- **Images.** Paste, drop or attach (up to 4) screenshots in the composer; they are downscaled to 1568 px and sent as image input. The gateway body cap is now 20 MB (was 4 MB) so screenshots fit.
+- **Chats.** A list of saved chats per project with Resume, Fork and Rename (Pi's SessionManager: list, open, forkFrom). `/name` names the open chat.
+- **Slash commands**: `/new`, `/compact`, `/model fast|balanced|smart`, `/name`, `/think`, `/chats`, with a menu in the composer. A "Context loaded: AGENTS.md" chip shows when Pi loaded a context file.
+- **MCP servers** (Settings card on the home screen). Servers live in an app-owned `mcp.json` under Pi's agent dir; env and header values are stored with Electron safeStorage, never in the JSON. A server starts only in a project you trusted through a one-time prompt, and every MCP tool call goes through the same Allow / Decline gate as edits. Project `.pi/` extensions and MCP files stay off.
+
+### Changed
+- The renderer is now small ES modules (`src/renderer/js/`: store, home, transcript, composer, sessions, mcp) bundled by `scripts/build.mjs` into `dist/renderer/app.js`. No framework, no new dependencies. The double-wrapped `render()` is gone.
+- Compaction reports "Compaction did not run" instead of "Conversation compacted" when there was nothing to compact.
+- Closing a project now shuts down MCP server processes (Pi's `session_shutdown`).
+
+### Fixed
+- Changing the tier in the workspace bar could send the old tier, because the bar was re-rendered from saved state before the new value was read.
+
 ## 0.1.1 — 2026-12-25
 
 One working branch: the Pi engine (0.1.0), Sign in with publik, the self-test and the own-key save fix in a single line of history.

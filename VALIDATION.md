@@ -1,6 +1,16 @@
-# Validation — 0.1.1
+# Validation — 0.2.0
 
 Verified on Apple Silicon macOS, December 25, 2026 (0.1.0 notes below were verified November 10, 2026).
+
+## 0.2.0
+- `npm run typecheck`; `npm test` 34/34 (adds: Think levels and reasoning events, image input and cleaning, sessions list/rename/resume/fork, context files, compaction, cost tracker incl. the live header shape, MCP through the approval gate with an in-memory secret, MCP store encryption/validation/trust, gateway image-size passthrough and `include_reasoning`); `npm run test:desktop` (gate-smoke + desktop-smoke) passes from source and covers Think, image attach and paste, sessions, slash commands, the MCP Settings card with a real stdio server, and the cost line.
+- **Live, `publik-fast`, throwaway repo** (`scripts/live-smoke.ts`): task completed, edit applied, `add(2,3) === 5`; the cost line said $0.0038 and the wallet moved by 3,790 micro-dollars.
+- **Live Think, `publik-balanced`** (`LIVE_THINK=high`): 4 thinking blocks rendered, edit applied; cost line $0.0093, wallet delta 9,256 micro-dollars. Direct API probes: Fast ignores `reasoning_effort`; Balanced returns reasoning text; Smart returns text only with `include_reasoning: true` (now added by the gateway).
+- **Live image, `publik-fast`** (`LIVE_IMAGE=1`, a solid red PNG): the model answered "Red"; cost $0.0005.
+- Total live spend about $0.02.
+- Not tested live: Smart-tier thinking through the app (probed on the API only), MCP against a real third-party server (tested with a local stdio fixture), remote (HTTP) MCP servers, the trust dialog itself (test mode answers it; the dialog code is a plain `dialog.showMessageBox`), Windows, macOS Intel, signed builds.
+
+## 0.1.1
 
 ## 0.1.1
 - `npm run typecheck`; `npm test` 23/23; `npm run test:desktop` (gate-smoke + desktop-smoke) from source and the packaged app.

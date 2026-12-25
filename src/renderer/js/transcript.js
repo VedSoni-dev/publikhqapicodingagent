@@ -141,6 +141,7 @@ function renderBar(next) {
   $('ws-tier').hidden = next.provider === 'own';
   if (next.tier) $('ws-tier').value = next.tier;
   $('ws-think').value = next.thinking || 'off';
+  $('ws-think-note').hidden = !(next.provider === 'publik' && next.tier === 'publik-fast' && (next.thinking || 'off') !== 'off');
   $('ws-balance').textContent = next.provider === 'publik' ? (next.balanceHeader ? `Balance ${money(next.balanceHeader)}` : next.balanceMicros != null ? `Balance ${dollars(next.balanceMicros)}` : '') : '';
   $('ws-cost').textContent = next.cost || '';
   $('ws-name').textContent = next.sessionName || '';
