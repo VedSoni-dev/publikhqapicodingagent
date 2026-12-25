@@ -96,6 +96,21 @@ test('the gate shows Sign in with publik until claimed, asks how to pay, then co
   assert.equal(tel.install_id, ping!.body.install_id);
 });
 
+test('PUBLIK_API_KEY in the environment passes a claimed wallet without asking how to pay', async t => {
+  isolate(t);
+  process.env.DO_NOT_TRACK = '1';
+  process.env.PUBLIK_API_KEY = 'pk_env_test';
+  const { seen, fetchMock } = fakePublik(0);
+  globalThis.fetch = fetchMock;
+  const shown: GateScreen[] = [];
+  const gate = await ensureSignedIn({ async show(screen) { shown.push(screen); return 'own_key'; }, openUrl() {} });
+  assert.deepEqual(shown, []);
+  assert.equal(gate.choice, 'publik');
+  assert.equal(gate.key, 'pk_env_test');
+  assert.equal(seen.some(s => s.url.endsWith('/installs')), false, 'no install is provisioned for an env key');
+  assert.equal(resolveProvider().kind, 'publik');
+});
+
 test('provider: the stored choice decides; the own key is used only when chosen', async t => {
   isolate(t);
   process.env.PUBLIK_APP_TOKEN = 'pat_test';

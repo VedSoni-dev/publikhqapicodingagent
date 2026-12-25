@@ -48,6 +48,21 @@ try {
   await expect(main.getByRole('heading', { name: 'Make something worth shipping.' })).toBeVisible();
   await expect.poll(() => app.windows().length).toBe(1);
   await expect.poll(() => hits.some(h => h === 'POST /api/v1/telemetry bearer')).toBe(true);
+  // Paste an own key and save: the page says it is saved and points at step 02, instead of an empty field (reported Nov 30).
+  await main.click('#own-tab');
+  await main.fill('#api-key', 'sk-gate-smoke-not-real');
+  await main.fill('#own-model', 'gpt-4o-mini');
+  await main.getByRole('button', { name: /Save connection/ }).click();
+  await expect(main.locator('#own-saved')).toHaveText(/Saved\. Using gpt-4o-mini at api\.openai\.com/);
+  await expect(main.locator('#connected')).toHaveText('Your API connected');
+  await expect(main.locator('#open-project')).toBeEnabled();
+  await expect(main.locator('#open-project')).toBeFocused();
+  if (process.env.PUBLIK_CODE_SMOKE_SHOT) await main.screenshot({ path: process.env.PUBLIK_CODE_SMOKE_SHOT });
+  // Changing only the model keeps the saved key: no need to paste it again.
+  await main.fill('#own-model', 'gpt-4o');
+  await main.getByRole('button', { name: /Save connection/ }).click();
+  await expect(main.locator('#own-saved')).toHaveText(/Using gpt-4o at/);
+  await expect(main.locator('#error')).toBeHidden();
 } finally { await app.close(); }
 
 // Signed out on publik's side again: the gate comes back, and closing it quits the app.
@@ -63,4 +78,4 @@ try {
 
 publik.closeAllConnections(); publik.close();
 await rm(temp, { recursive: true, force: true });
-console.log(`PASS: gate before the first window, auto-advance after sign-in, plan choice, app window, app_opened with the install key, close quits. (${hits.length} publik requests, all local)`);
+console.log(`PASS: gate before the first window, auto-advance after sign-in, plan choice, app window, own key saved and kept, app_opened with the install key, close quits. (${hits.length} publik requests, all local)`);
