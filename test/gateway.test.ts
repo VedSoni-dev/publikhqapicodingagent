@@ -75,7 +75,7 @@ test('forwards request bytes and upstream credentials exactly and reports meteri
     for await (const chunk of req) chunks.push(chunk);
     received = { url: req.url, method: req.method, authorization: req.headers.authorization, contentType: req.headers['content-type'], body: Buffer.concat(chunks).toString() };
     res.writeHead(200, {
-      'content-type': 'application/json', 'x-publik-balance': '123', 'x-publik-charge-micros': '5',
+      'content-type': 'application/json', 'x-publik-balance': '123', 'x-publik-charge-micros': '5', 'x-publik-reserved-micros': '9',
       'x-publik-week-used': '20', 'x-publik-week-budget': '100', 'x-publik-week-reset': 'tomorrow',
       'x-private-upstream': 'do-not-forward',
     });
@@ -89,7 +89,7 @@ test('forwards request bytes and upstream credentials exactly and reports meteri
   assert.equal(response.headers.get('x-publik-balance'), '123');
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.equal(response.headers.get('x-private-upstream'), null);
-  assert.deepEqual(events, [{ type: 'meter', balance: '123', charge: '5', usage: '20', budget: '100', reset: 'tomorrow' }]);
+  assert.deepEqual(events, [{ type: 'meter', balance: '123', charge: '5', reserved: '9', usage: '20', budget: '100', reset: 'tomorrow' }]);
 });
 
 test('SSE bytes arrive incrementally and remain unchanged', { timeout: 5000 }, async t => {

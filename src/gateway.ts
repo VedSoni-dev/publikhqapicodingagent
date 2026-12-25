@@ -20,7 +20,7 @@ export function validateBaseURL(value: string): string {
   }
   return u.href.replace(/\/+$/, '');
 }
-export type GatewayEvent = { type: 'meter'; balance: string | null; charge: string | null; usage: string | null; budget: string | null; reset: string | null } | { type: 'payment'; message: string; url: string | null };
+export type GatewayEvent = { type: 'meter'; balance: string | null; charge: string | null; reserved: string | null; usage: string | null; budget: string | null; reset: string | null } | { type: 'payment'; message: string; url: string | null };
 export async function startGateway(options: {
   baseURL: string; apiKey: string; publik: boolean; onEvent?: (event: GatewayEvent) => void;
 }) {
@@ -57,7 +57,7 @@ export async function startGateway(options: {
         body, signal: abort.signal, redirect: 'error',
       });
       if (options.publik) {
-        options.onEvent?.({ type: 'meter', balance: upstream.headers.get('x-publik-balance'), charge: upstream.headers.get('x-publik-charge-micros'), usage: upstream.headers.get('x-publik-week-used'), budget: upstream.headers.get('x-publik-week-budget'), reset: upstream.headers.get('x-publik-week-reset') });
+        options.onEvent?.({ type: 'meter', balance: upstream.headers.get('x-publik-balance'), charge: upstream.headers.get('x-publik-charge-micros'), reserved: upstream.headers.get('x-publik-reserved-micros'), usage: upstream.headers.get('x-publik-week-used'), budget: upstream.headers.get('x-publik-week-budget'), reset: upstream.headers.get('x-publik-week-reset') });
       }
       if (upstream.status === 402) {
         const data = (await upstream.json().catch(() => ({})) ?? {}) as any;

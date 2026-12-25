@@ -229,6 +229,20 @@ test('context chip: AGENTS.md and CLAUDE.md are reported; compact works; the cos
   cost.begin();
   assert.equal(cost.snapshot().turnMicros, null);
   assert.equal(cost.add({ balance: null, charge: null }).turnMicros, null);
+  // The real API streams no final charge: the cost is the balance before the task (header + hold) minus the wallet after it.
+  const live = createCostTracker();
+  live.begin();
+  live.add({ balance: '905580349', charge: null, reserved: '17' });
+  live.add({ balance: '905580340', charge: null, reserved: '20' });
+  assert.equal(live.pending(), true);
+  assert.equal(live.snapshot().turnMicros, null);
+  assert.equal(live.settle(905580359).turnMicros, 7);
+  assert.equal(live.pending(), false);
+  live.begin();
+  live.add({ balance: '905580300', charge: null, reserved: '20' });
+  const second = live.settle(905580310);
+  assert.equal(second.turnMicros, 10);
+  assert.equal(second.sessionMicros, 17);
   assert.equal(formatMicros(1234), '$0.0012');
   assert.equal(formatMicros(250000), '$0.25');
 });

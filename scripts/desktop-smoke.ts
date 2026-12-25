@@ -27,6 +27,7 @@ const script: string[] = [
 ];
 let calls = 0;
 const publikCalls: any[] = [];
+let standInBalance = 50000;
 const readBody = async (req: any) => { let raw = ''; for await (const c of req) raw += c; try { return JSON.parse(raw || '{}'); } catch { return {}; } };
 const upstream = createServer(async (req, res) => {
   bodies.push(await readBody(req));
@@ -42,12 +43,14 @@ const publik = createServer(async (req, res) => {
   const body = await readBody(req);
   if (req.url === '/api/v1/chat/completions') { // the Publik provider path: a priced reply, like the real gateway
     publikCalls.push(body);
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'x-publik-balance': '48500', 'x-publik-charge-micros': '1500' });
+    // Like the live API when streaming: the balance header is after a hold, no final charge is sent; the wallet shows the real balance afterwards.
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'x-publik-balance': String(standInBalance - 2000), 'x-publik-reserved-micros': '2000' });
+    standInBalance -= 1500;
     return res.end(say('Priced answer.') + 'data: [DONE]\n\n');
   }
   res.setHeader('content-type', 'application/json');
   if (req.url === '/api/v1/installs') { res.writeHead(201); return res.end(JSON.stringify({ key: 'pk_desktop_not_real', install_id: '33333333-3333-4333-8333-333333333333', claim_url: 'http://127.0.0.1/claim' })); }
-  if (req.url === '/api/v1/wallet') { res.writeHead(200); return res.end(JSON.stringify({ claim_state: 'claimed', claim_url: null, account: { handle: 'smoke' }, plan: { kind: 'none', label: null }, balance_micros: 0, top_up_url: 'http://127.0.0.1/wallet', linked_at: null })); }
+  if (req.url === '/api/v1/wallet') { res.writeHead(200); return res.end(JSON.stringify({ claim_state: 'claimed', claim_url: null, account: { handle: 'smoke' }, plan: { kind: 'none', label: null }, balance_micros: standInBalance === 50000 ? 0 : standInBalance, top_up_url: 'http://127.0.0.1/wallet', linked_at: null })); }
   if (req.url === '/api/v1/telemetry') { res.writeHead(204); return res.end(); }
   res.writeHead(404); res.end('{}');
 });

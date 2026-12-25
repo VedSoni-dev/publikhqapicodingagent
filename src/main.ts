@@ -113,8 +113,26 @@ function notify() { if (window && !window.isDestroyed()) window.webContents.send
 function send(channel: string, value?: unknown) { if (window && !window.isDestroyed()) window.webContents.send(channel, value); }
 function showHome() { window.show(); notify(); send('home'); }
 function showWorkspace() { if (engine) { notify(); send('workspace'); } }
+/** After a task ends, read the wallet once to learn what it cost (streaming replies carry no final charge). */
+async function settleCost() {
+  const provider = resolveProvider(own);
+  const tracker = costs;
+  if (provider.kind !== 'publik' || !tracker.pending()) return;
+  try {
+    await new Promise(resolve => setTimeout(resolve, 400)); // let the charge post
+    const response = await fetch(`${validateBaseURL(provider.baseURL)}/wallet`, { headers: { authorization: `Bearer ${provider.apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(10000) });
+    const body = await response.json().catch(() => ({})) as any;
+    const balance = body.balance_micros ?? body.wallet?.balance_micros;
+    if (!response.ok || typeof balance !== 'number' || !Number.isFinite(balance)) return;
+    walletBalance = balance;
+    if (meter) meter = { ...meter, balance: String(balance) };
+    const snapshot = tracker.settle(balance);
+    if (tracker === costs) { emit({ type: 'cost', ...snapshot }); notify(); }
+  } catch { /* the cost line is a convenience; the balance refreshes on the next call */ }
+}
 function emit(event: EngineEvent | { type: 'approval'; id: string; tool: string; input: unknown }) {
   if (event.type === 'error') event = { ...event, message: cleanMessage(event.message) };
+  if (event.type === 'settled') void settleCost();
   send('engine', event);
 }
 async function stopEngine() {
@@ -135,7 +153,7 @@ async function refreshWallet() {
   const balance = body.balance_micros ?? body.wallet?.balance_micros;
   if (typeof balance === 'number' && Number.isFinite(balance)) walletBalance = balance;
   const balanceHeader = response.headers.get('x-publik-balance');
-  if (balanceHeader) meter = { type: 'meter', balance: balanceHeader, charge: meter?.charge ?? null, usage: null, budget: null, reset: null };
+  if (balanceHeader) meter = { type: 'meter', balance: balanceHeader, charge: meter?.charge ?? null, reserved: null, usage: null, budget: null, reset: null };
   const state = body.claim_state ?? body.install?.claim_state;
   if (state === 'claimed') claimed = true;
   accountLink = safeLink(body.top_up_url ?? body.add_credit_url ?? body.wallet?.add_credit_url) ?? accountLink;
@@ -194,7 +212,7 @@ async function launch(selectedTier: string, mode: 'continue' | 'new' = 'continue
     gateway = await startGateway({ baseURL: provider.baseURL, apiKey: provider.apiKey, publik: provider.kind === 'publik', onEvent: event => {
       if (event.type === 'meter') {
         meter = event;
-        const c = costs.add({ balance: event.balance, charge: event.charge });
+        const c = costs.add({ balance: event.balance, charge: event.charge, reserved: event.reserved });
         emit({ type: 'cost', ...c });
       }
       else payment = { ...event, message: cleanMessage(event.message) };
