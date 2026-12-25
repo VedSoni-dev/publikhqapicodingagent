@@ -3,7 +3,9 @@ import { join, dirname } from 'node:path';
 import { readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startGateway, safeLink, validateBaseURL, type GatewayEvent } from './gateway';
-import { startEngine, TIERS, type Engine, type EngineEvent, type Tier } from './engine';
+import { startEngine, listSessions, renameSession, cleanImages, TIERS, THINK_LEVELS, type Engine, type EngineEvent, type Tier, type ThinkLevel } from './engine';
+import { createCostTracker, formatMicros } from './cost';
+import { createMcpStore, type McpStore } from './mcp-store';
 import { APP_SLUG, APP_VERSION, ensureSignedIn, resolveProvider, readCredential, setChoice, type GateAction, type GateScreen, type GateUI } from './publik';
 
 /** Shown next to "Connect Publik" on the home screen. */
@@ -15,6 +17,11 @@ app.setName('Publik Code');
 let window: BrowserWindow;
 let engine: Engine | undefined;
 let tier: Tier = 'publik-balanced';
+let thinking: ThinkLevel = 'off';
+let costs = createCostTracker();
+let mcp: McpStore;
+let mcpActive: string[] = [];
+let engineInfo: { sessionPath: string | null; name: string | null; contextFiles: string[] } | null = null;
 const pending = new Map<string, { tool: string; resolve: (ok: boolean) => void }>();
 const alwaysAllow = new Set<string>();
 let gateway: Awaited<ReturnType<typeof startGateway>> | undefined;
@@ -82,6 +89,10 @@ function loadOwn() {
     }
   } catch { lastNotice = 'Your saved API connection could not be unlocked. Enter it again.'; }
 }
+function contextLabels(): string[] {
+  const root = workspace ?? '';
+  return (engineInfo?.contextFiles ?? []).map(f => (root && f.startsWith(root + '/') ? f.slice(root.length + 1) : f.replace(/^.*\//, '~/…/')));
+}
 function publicState() {
   const provider = resolveProvider(own);
   const c = readCredential();
@@ -91,7 +102,8 @@ function publicState() {
     provider: provider.kind, own: own ? { baseURL: own.baseURL, model: own.model } : null,
     balanceMicros: walletBalance,
     balanceHeader: meter?.balance ?? null, chargeMicros: meter?.charge ?? null,
-    cost: null,
+    cost: (() => { const c = costs.snapshot(); return c.turnMicros === null && !c.sessionMicros ? null : `Last task ${c.turnMicros === null ? 'n/a' : formatMicros(c.turnMicros)} · this chat ${formatMicros(c.sessionMicros)}`; })(),
+    thinking, mcpActive, sessionName: engineInfo?.name ?? null, contextFiles: contextLabels(),
     linked: claimed,
     accountLink: accountLink ?? safeLink(c?.claim_url),
     payment, workspace, running: Boolean(engine), busy, notice: lastNotice, tier,
@@ -101,14 +113,32 @@ function notify() { if (window && !window.isDestroyed()) window.webContents.send
 function send(channel: string, value?: unknown) { if (window && !window.isDestroyed()) window.webContents.send(channel, value); }
 function showHome() { window.show(); notify(); send('home'); }
 function showWorkspace() { if (engine) { notify(); send('workspace'); } }
+/** After a task ends, read the wallet once to learn what it cost (streaming replies carry no final charge). */
+async function settleCost() {
+  const provider = resolveProvider(own);
+  const tracker = costs;
+  if (provider.kind !== 'publik' || !tracker.pending()) return;
+  try {
+    await new Promise(resolve => setTimeout(resolve, 400)); // let the charge post
+    const response = await fetch(`${validateBaseURL(provider.baseURL)}/wallet`, { headers: { authorization: `Bearer ${provider.apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(10000) });
+    const body = await response.json().catch(() => ({})) as any;
+    const balance = body.balance_micros ?? body.wallet?.balance_micros;
+    if (!response.ok || typeof balance !== 'number' || !Number.isFinite(balance)) return;
+    walletBalance = balance;
+    if (meter) meter = { ...meter, balance: String(balance) };
+    const snapshot = tracker.settle(balance);
+    if (tracker === costs) { emit({ type: 'cost', ...snapshot }); notify(); }
+  } catch { /* the cost line is a convenience; the balance refreshes on the next call */ }
+}
 function emit(event: EngineEvent | { type: 'approval'; id: string; tool: string; input: unknown }) {
   if (event.type === 'error') event = { ...event, message: cleanMessage(event.message) };
+  if (event.type === 'settled') void settleCost();
   send('engine', event);
 }
 async function stopEngine() {
   for (const p of pending.values()) p.resolve(false);
   pending.clear(); alwaysAllow.clear();
-  const oldEngine = engine; engine = undefined;
+  const oldEngine = engine; engine = undefined; engineInfo = null;
   await oldEngine?.stop();
   const oldGateway = gateway; gateway = undefined;
   await oldGateway?.close();
@@ -123,7 +153,7 @@ async function refreshWallet() {
   const balance = body.balance_micros ?? body.wallet?.balance_micros;
   if (typeof balance === 'number' && Number.isFinite(balance)) walletBalance = balance;
   const balanceHeader = response.headers.get('x-publik-balance');
-  if (balanceHeader) meter = { type: 'meter', balance: balanceHeader, charge: meter?.charge ?? null, usage: null, budget: null, reset: null };
+  if (balanceHeader) meter = { type: 'meter', balance: balanceHeader, charge: meter?.charge ?? null, reserved: null, usage: null, budget: null, reset: null };
   const state = body.claim_state ?? body.install?.claim_state;
   if (state === 'claimed') claimed = true;
   accountLink = safeLink(body.top_up_url ?? body.add_credit_url ?? body.wallet?.add_credit_url) ?? accountLink;
@@ -143,7 +173,24 @@ async function chooseFolder(): Promise<string | undefined> {
   }
   return selected.filePaths[0];
 }
-async function launch(selectedTier: string, mode: 'continue' | 'new' = 'continue', folder?: string) {
+/** MCP servers start programs or reach out to services, so a project must be trusted explicitly, once, before any run for it. */
+async function mcpForProject(folder: string): Promise<Record<string, Record<string, unknown>> | undefined> {
+  const servers = mcp.resolve();
+  const names = Object.keys(servers);
+  if (!names.length) return undefined;
+  if (!mcp.isTrusted(folder)) {
+    const testAnswer = process.env.PUBLIK_CODE_TEST === '1' ? process.env.PUBLIK_CODE_TEST_MCP_TRUST : undefined;
+    const yes = testAnswer ? testAnswer === 'yes' : (await dialog.showMessageBox(window, {
+      type: 'warning', message: `Run ${names.length} MCP server${names.length === 1 ? '' : 's'} in this project?`,
+      detail: `${names.map(n => mcp.describe(n)).join('\n')}\n\nMCP servers run programs or connect to services with your account's permissions, and start as soon as the project opens. Every tool call they offer still asks you first. Only trust servers you added yourself.`,
+      buttons: ['Don\'t use MCP here', 'Trust this project'], defaultId: 0, cancelId: 0,
+    })).response === 1;
+    if (!yes) return undefined;
+    mcp.trust(folder);
+  }
+  return servers;
+}
+async function launch(selectedTier: string, mode: 'continue' | 'new' = 'continue', folder?: string, which: { resumePath?: string; forkPath?: string } = {}) {
   if (busy) throw new Error('The coding engine is already starting.');
   if (!TIERS.includes(selectedTier as Tier)) throw new Error('Choose a valid Publik tier.');
   const provider = resolveProvider(own);
@@ -159,15 +206,21 @@ async function launch(selectedTier: string, mode: 'continue' | 'new' = 'continue
   try {
     await stopEngine();
     workspace = realpathSync(target);
+    const mcpServers = await mcpForProject(workspace);
+    mcpActive = mcpServers ? Object.keys(mcpServers) : [];
     tier = selectedTier as Tier;
     gateway = await startGateway({ baseURL: provider.baseURL, apiKey: provider.apiKey, publik: provider.kind === 'publik', onEvent: event => {
-      if (event.type === 'meter') meter = event;
+      if (event.type === 'meter') {
+        meter = event;
+        const c = costs.add({ balance: event.balance, charge: event.charge, reserved: event.reserved });
+        emit({ type: 'cost', ...c });
+      }
       else payment = { ...event, message: cleanMessage(event.message) };
       notify();
     } });
     engine = await startEngine({
       cwd: workspace, dataDir: app.getPath('userData'), gatewayURL: gateway.baseURL, gatewayToken: gateway.token,
-      provider: provider.kind === 'own' ? 'own' : 'publik', model: provider.kind === 'own' ? own!.model : tier, session: mode,
+      provider: provider.kind === 'own' ? 'own' : 'publik', model: provider.kind === 'own' ? own!.model : tier, session: mode, thinking, mcpServers, ...which,
       approve: request => {
         if (alwaysAllow.has(request.tool)) return Promise.resolve(true);
         return new Promise<boolean>(resolve => { pending.set(request.id, { tool: request.tool, resolve }); emit({ type: 'approval', ...request }); });
@@ -175,6 +228,7 @@ async function launch(selectedTier: string, mode: 'continue' | 'new' = 'continue
       onEvent: emit,
     });
     lastNotice = null;
+    costs = createCostTracker(); engineInfo = engine.info();
     send('history', engine.history());
     showWorkspace();
   } catch (error) { await stopEngine(); throw error; }
@@ -196,6 +250,7 @@ app.whenReady().then(async () => {
   walletBalance = gate.wallet.balance_micros;
   accountLink = safeLink(gate.wallet.top_up_url);
   loadOwn();
+  mcp = createMcpStore({ dir: join(app.getPath('userData'), 'pi'), cipher: { available: () => safeStorage.isEncryptionAvailable(), encrypt: t => safeStorage.encryptString(t), decrypt: b => safeStorage.decryptString(b) } });
   window = new BrowserWindow({ width: 1240, height: 840, minWidth: 720, minHeight: 640, title: 'Publik Code', backgroundColor: '#f6f4ef', webPreferences: { preload: join(root, 'dist/preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   gatePassed = true; gateWindow?.destroy(); // the app's window exists now, so closing the gate does not quit
   window.webContents.on('will-navigate', event => event.preventDefault());
@@ -236,12 +291,13 @@ app.whenReady().then(async () => {
   });
   register('launch', (selected: string) => launch(selected));
   register('new-chat', async () => { if (!workspace) throw new Error('Open a project first.'); return launch(tier, 'new', workspace); });
-  register('prompt', async (text: unknown) => {
+  register('prompt', async (text: unknown, images: unknown) => {
     if (!engine) throw new Error('Open a project first.');
-    if (typeof text !== 'string' || !text.trim()) return publicState();
-    payment = null; notify();
+    const attached = cleanImages(images);
+    if (typeof text !== 'string' || (!text.trim() && !attached.length)) return publicState();
+    payment = null; costs.begin(); notify();
     // The turn's outcome reaches the UI as engine events; a rejection here must not become an unhandled one.
-    void engine.prompt(text.slice(0, 200_000)).catch(error => emit({ type: 'error', message: error instanceof Error ? error.message : 'The request failed.' }));
+    void engine.prompt(text.slice(0, 200_000) || 'What is in this image?', attached).catch(error => emit({ type: 'error', message: error instanceof Error ? error.message : 'The request failed.' }));
     return publicState();
   });
   register('abort', async () => { for (const p of pending.values()) p.resolve(false); pending.clear(); await engine?.abort(); return publicState(); });
@@ -260,6 +316,35 @@ app.whenReady().then(async () => {
     if (engine && resolveProvider(own).kind === 'publik') await engine.setTier(tier);
     return publicState();
   });
+  register('set-think', async (level: unknown) => {
+    if (!THINK_LEVELS.includes(level as ThinkLevel)) throw new Error('Choose off, low or high.');
+    thinking = level as ThinkLevel;
+    engine?.setThinking(thinking);
+    return publicState();
+  });
+  register('compact', async () => { if (!engine) throw new Error('Open a project first.'); return { compacted: await engine.compact() }; });
+  register('set-name', async (name: unknown) => {
+    if (!engine || typeof name !== 'string') throw new Error('Open a project first.');
+    engine.setName(name); engineInfo = engine.info(); notify(); return publicState();
+  });
+  register('sessions', async () => {
+    if (!workspace) throw new Error('Open a project first.');
+    return { current: engine?.info().sessionPath ?? null, sessions: await listSessions(app.getPath('userData'), workspace) };
+  });
+  register('resume-session', async (path: unknown) => { if (!workspace || typeof path !== 'string') throw new Error('Open a project first.'); return launch(tier, 'continue', workspace, { resumePath: path }); });
+  register('fork-session', async (path: unknown) => { if (!workspace || typeof path !== 'string') throw new Error('Open a project first.'); return launch(tier, 'new', workspace, { forkPath: path }); });
+  register('rename-session', async (path: unknown, name: unknown) => {
+    if (typeof path !== 'string' || typeof name !== 'string') throw new Error('Choose a session.');
+    if (engine && engine.info().sessionPath === path) engine.setName(name); else await renameSession(app.getPath('userData'), path, name);
+    if (engine) engineInfo = engine.info();
+    notify();
+  });
+  const mcpView = () => ({ servers: mcp.list(), active: mcpActive, trusted: workspace ? mcp.isTrusted(workspace) : null, encryption: safeStorage.isEncryptionAvailable(), running: Boolean(engine) });
+  register('mcp-list', async () => mcpView());
+  register('mcp-save', async (input: any) => { mcp.save(input); return mcpView(); });
+  register('mcp-remove', async (name: unknown) => { if (typeof name !== 'string') throw new Error('Choose a server.'); mcp.remove(name); return mcpView(); });
+  register('mcp-toggle', async (name: unknown, enabled: unknown) => { if (typeof name !== 'string') throw new Error('Choose a server.'); mcp.setEnabled(name, enabled === true); return mcpView(); });
+  register('mcp-untrust', async () => { if (workspace) mcp.untrust(workspace); return mcpView(); });
   register('home', showHome);
   register('resume', showWorkspace);
   register('stop', async () => { await stopEngine(); showHome(); return publicState(); });

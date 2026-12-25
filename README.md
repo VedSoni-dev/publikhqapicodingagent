@@ -28,6 +28,7 @@ Open a folder, say what you want changed, and watch the agent work. It reads you
 - **No key to paste.** Publik Code runs on [Publik](https://publikhq.com) by default: `publik-balanced` for everyday coding, `publik-fast` for quick jobs, `publik-smart` for hard ones. Link this computer once for $0.05 of free use; after that you pay per call from your Publik balance. The workspace shows your balance as you go.
 - **Or bring your own.** Any OpenAI-compatible endpoint works: OpenAI, OpenRouter, a local server like Ollama or LM Studio. Keys are stored with your OS's encryption, or kept for the session only.
 - **A real agent loop.** The engine is [Pi](https://github.com/earendil-works/pi): read / edit / write / bash tools, persistent sessions per folder, and automatic context compaction for long tasks.
+- **More than chat.** See what each task cost, turn thinking on, paste a screenshot, resume or fork earlier chats, use `/` commands, and add MCP tool servers (each tool call still asks first).
 - **Runs on your laptop.** Your files stay where they are. Prompts and the code the agent reads go to the model provider you chose.
 
 <p align="center">
@@ -98,7 +99,7 @@ Publik Code is wired to the [Publik API](https://publikhq.com/skills/api.md) (`h
 - Requests go through a local loopback gateway, so the coding engine never sees your Publik or own key.
 - Only Publik tiers are sent (`publik-fast`, `publik-balanced`, `publik-smart`). `x-publik-*` headers keep the balance current.
 - An empty balance (HTTP 402) shows Publik's message and one top-up link; your own key keeps working.
-- Release builds pass Publik's built-app check: `PUBLIK_SELF_TEST=1 "Publik Code.app/Contents/MacOS/Publik Code"` → `publik self-test: ok publik-code 0.1.1`.
+- Release builds pass Publik's built-app check: `PUBLIK_SELF_TEST=1 "Publik Code.app/Contents/MacOS/Publik Code"` → `publik self-test: ok publik-code 0.2.0`.
 
 ## Privacy
 

@@ -3,7 +3,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-export const MAX_BODY = 4 * 1024 * 1024;
+/** Requests are small text, plus up to a few downscaled screenshots as base64 (the app caps those at 4 x 6 MB of base64). */
+export const MAX_BODY = 20 * 1024 * 1024;
 export function safeLink(value: unknown, publikOnly = true): string | null {
   if (typeof value !== 'string') return null;
   try {
@@ -19,7 +20,7 @@ export function validateBaseURL(value: string): string {
   }
   return u.href.replace(/\/+$/, '');
 }
-export type GatewayEvent = { type: 'meter'; balance: string | null; charge: string | null; usage: string | null; budget: string | null; reset: string | null } | { type: 'payment'; message: string; url: string | null };
+export type GatewayEvent = { type: 'meter'; balance: string | null; charge: string | null; reserved: string | null; usage: string | null; budget: string | null; reset: string | null } | { type: 'payment'; message: string; url: string | null };
 export async function startGateway(options: {
   baseURL: string; apiKey: string; publik: boolean; onEvent?: (event: GatewayEvent) => void;
 }) {
@@ -42,7 +43,7 @@ export async function startGateway(options: {
       let size = 0;
       for await (const chunk of req) {
         size += chunk.length;
-        if (size >= MAX_BODY) { json(413, { error: { message: 'Keep requests under 4 MB. Reduce context or resize images.' } }); return; }
+        if (size >= MAX_BODY) { json(413, { error: { message: 'Keep requests under 20 MB. Reduce context or use smaller images.' } }); return; }
         chunks.push(chunk);
       }
       const body = Buffer.concat(chunks);
@@ -51,12 +52,16 @@ export async function startGateway(options: {
       if (options.publik && !['publik-fast', 'publik-balanced', 'publik-smart'].includes(parsed.model)) {
         return json(400, { error: { message: 'Choose a Publik model tier.' } });
       }
+      // Publik's smart tier returns only an encrypted reasoning blob unless asked for the readable summary; balanced
+      // returns text either way and fast ignores reasoning. Ask for the text whenever the app turned Think on.
+      const outgoing = options.publik && typeof parsed.reasoning_effort === 'string' && parsed.include_reasoning === undefined
+        ? Buffer.from(JSON.stringify({ ...parsed, include_reasoning: true })) : body;
       const upstream = await fetch(`${baseURL}/chat/completions`, {
         method: 'POST', headers: { authorization: `Bearer ${options.apiKey}`, 'content-type': 'application/json' },
-        body, signal: abort.signal, redirect: 'error',
+        body: outgoing, signal: abort.signal, redirect: 'error',
       });
       if (options.publik) {
-        options.onEvent?.({ type: 'meter', balance: upstream.headers.get('x-publik-balance'), charge: upstream.headers.get('x-publik-charge-micros'), usage: upstream.headers.get('x-publik-week-used'), budget: upstream.headers.get('x-publik-week-budget'), reset: upstream.headers.get('x-publik-week-reset') });
+        options.onEvent?.({ type: 'meter', balance: upstream.headers.get('x-publik-balance'), charge: upstream.headers.get('x-publik-charge-micros'), reserved: upstream.headers.get('x-publik-reserved-micros'), usage: upstream.headers.get('x-publik-week-used'), budget: upstream.headers.get('x-publik-week-budget'), reset: upstream.headers.get('x-publik-week-reset') });
       }
       if (upstream.status === 402) {
         const data = (await upstream.json().catch(() => ({})) ?? {}) as any;

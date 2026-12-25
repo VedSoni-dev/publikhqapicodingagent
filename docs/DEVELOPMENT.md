@@ -6,7 +6,7 @@ Publik Code's engine is **built on [Pi](https://github.com/earendil-works/pi)** 
 
 ## Status
 
-v0.1.1. Publik provisioning is wired and self-tested from the packaged macOS app (`publik self-test: ok publik-code 0.1.1`). Builds are unsigned; Apple notarization and Windows code signing are not configured. The Windows installer is cross-built on macOS; interactive Windows behavior still needs a Windows laptop. GitHub-hosted CI is configured but currently blocked by a GitHub account billing lock.
+v0.2.0. Publik provisioning is wired and self-tested from the packaged macOS app (`publik self-test: ok publik-code 0.2.0`). Builds are unsigned; Apple notarization and Windows code signing are not configured. The Windows installer is cross-built on macOS; interactive Windows behavior still needs a Windows laptop. GitHub-hosted CI is configured but currently blocked by a GitHub account billing lock.
 
 ## Run from source
 
@@ -52,6 +52,18 @@ Electron window (sandboxed renderer: onboarding, workspace, approvals)
 Pi sees only the loopback URL and a per-launch token. Pi's state (sessions) lives in the app's own data folder, not `~/.pi`. Project `.pi/` extensions, skills and prompt templates are not loaded; `AGENTS.md` / `CLAUDE.md` context files are, as in Pi.
 
 **Approvals are not a sandbox.** An approved command runs with your user account's permissions, and file contents or tool output can steer the model (prompt injection). Open projects you trust; for untrusted code use a VM or container.
+
+## Renderer structure
+
+`src/renderer/index.html` + `style.css` + `js/*.js` (ES modules, bundled to `dist/renderer/app.js` by `npm run build`; the page loads that file). `store.js` holds one state object with `subscribe`; main-process state arrives over IPC and is merged into it. `home.js` (first screen, `act()` runner), `transcript.js` (log, tool cards, approvals, thinking, cost line, workspace bar), `composer.js` (send, images, `/` menu), `sessions.js` (chats panel), `mcp.js` (MCP card). Element ids are used by `scripts/desktop-smoke.ts`; keep them when restyling.
+
+## Features in 0.2.0
+
+- Cost: `src/cost.ts` (tracker) fed by the gateway's `x-publik-*` meter events; `main.ts` reads the wallet once after a task settles.
+- Think: `engine.setThinking` (Pi `setThinkingLevel`), reasoning events in `engine.ts`, `include_reasoning` added in `gateway.ts` for Publik.
+- Images: `cleanImages` in `engine.ts` validates; the renderer downscales; `MAX_BODY` is 20 MB.
+- Chats: `listSessions` / `renameSession` and the `resumePath` / `forkPath` options in `engine.ts`.
+- MCP: `src/mcp-store.ts` (app-owned `mcp.json`, encrypted secrets, per-project trust) and Pi's `createMcpExtension` fed from memory via `loadConfig`. MCP tools are exposed `direct` and are not on the read-only list, so each call asks.
 
 ## Development and verification
 
