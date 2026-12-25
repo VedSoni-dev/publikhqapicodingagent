@@ -45,7 +45,7 @@ try {
   await expect(gate.getByRole('heading', { name: 'Choose how to pay for AI' })).toBeVisible({ timeout: 10_000 });
   await gate.getByRole('link', { name: 'Use my own key' }).click({ noWaitAfter: true });
   const main = await app.waitForEvent('window');
-  await expect(main.getByRole('heading', { name: 'Make something worth shipping.' })).toBeVisible();
+  await expect(main.getByRole('heading', { name: 'Publik Code', level: 1 })).toBeVisible();
   await expect.poll(() => app.windows().length).toBe(1);
   await expect.poll(() => hits.some(h => h === 'POST /api/v1/telemetry bearer')).toBe(true);
   // Paste an own key and save: the page says it is saved and points at step 02, instead of an empty field (reported Nov 30).

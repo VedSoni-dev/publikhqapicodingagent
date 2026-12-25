@@ -1,6 +1,6 @@
 {
   "name": "publik-code",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A free desktop coding agent built on Pi, powered by your Publik balance or your own API key.",
   "author": "Vedant Soni",
   "license": "MIT",
@@ -21,7 +21,8 @@
     "test:desktop": "npm run build && tsx scripts/gate-smoke.ts && tsx scripts/desktop-smoke.ts",
     "package:mac": "npm run build && electron-builder --mac --publish never",
     "package:win": "npm run build && electron-builder --win --x64 --publish never",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check:contrast": "node scripts/check-contrast.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.5.1"

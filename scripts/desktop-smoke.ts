@@ -64,6 +64,7 @@ env.HOME = temp; env.XDG_CONFIG_HOME = join(temp, '.config'); env.LOCALAPPDATA =
 env.PUBLIK_CODE_TEST = '1';
 env.PUBLIK_CODE_TEST_WORKSPACE = workspace;
 env.PUBLIK_CODE_TEST_MCP_TRUST = 'yes'; // answers the per-project MCP trust prompt in test mode only
+env.PUBLIK_CODE_APPROVAL_TIMEOUT_MS = '6000'; // an unanswered approval is declined after this long (test mode only)
 const executablePath = process.env.PUBLIK_CODE_PACKAGED_EXECUTABLE;
 const app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: [...(executablePath ? [] : ['.']), `--user-data-dir=${join(temp, 'profile')}`], env });
 app.process().stderr?.on('data', d => { if (process.env.SMOKE_APP_LOG) process.stderr.write(`[app] ${d}`); });
@@ -74,7 +75,7 @@ try {
   const windowOpened = app.waitForEvent('window'); // listen before the click: the window can open immediately
   await gate.getByRole('link', { name: 'Use my own key' }).click({ noWaitAfter: true });
   const page = await windowOpened;
-  await expect(page.getByRole('heading', { name: 'Make something worth shipping.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Publik Code', level: 1 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Choose a project folder' })).toBeDisabled();
   await page.getByRole('button', { name: 'Your own API key' }).click();
   await page.getByLabel('API base URL').fill(`http://127.0.0.1:${port}/v1`);
@@ -146,28 +147,23 @@ try {
   await page.getByLabel('Message').press('Enter'); // the menu offers "/name <text>" and fills it in
   await page.getByLabel('Message').press('Enter'); // then the typed command runs
   await expect(page.locator('#ws-name')).toHaveText('Smoke chat');
-  await page.getByRole('button', { name: 'Chats' }).click();
-  await expect(page.locator('#sessions-list .session')).toHaveCount(1);
+  await expect(page.locator('#sessions-list .session')).toHaveCount(1); // the sidebar lists saved chats without opening anything
   await page.getByRole('button', { name: 'Rename' }).click();
   await page.getByLabel('Chat name').fill('Renamed smoke');
   await page.getByLabel('Chat name').press('Enter');
   await expect(page.locator('#sessions-list .title')).toHaveText('Renamed smoke');
   await page.getByRole('button', { name: 'New chat' }).click();
   await expect(page.locator('#log .msg')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Chats' }).click();
   await expect(page.locator('#sessions-list .session')).toHaveCount(1); // the empty new chat is not saved yet
   await page.getByRole('button', { name: 'Resume' }).click();
   await expect(page.getByText('Answer after thinking.')).toBeVisible({ timeout: 30000 });
-  await page.getByRole('button', { name: 'Chats' }).click();
   await page.getByRole('button', { name: 'Fork' }).click();
   await expect(page.getByText('Answer after thinking.')).toBeVisible({ timeout: 30000 });
   script.push(say('Forked reply.'));
   await send('Continue in the fork.');
   await expect(page.getByText('Forked reply.')).toBeVisible({ timeout: 30000 });
-  await page.getByRole('button', { name: 'Chats' }).click();
   await expect(page.locator('#sessions-list .session')).toHaveCount(2);
   await expect(page.locator('#sessions-list')).toContainText('fork');
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
 
   // Slash commands: /compact on a short chat says so; /model is a no-op for an own API.
   await page.getByLabel('Message').fill('/compact');
@@ -175,7 +171,7 @@ try {
   await expect(page.getByText('Nothing to compact yet: the chat is still short.')).toBeVisible({ timeout: 30000 });
   await expect(page.getByText('Conversation compacted.')).toHaveCount(0);
   // MCP: add a local server in Settings (its secret goes in encrypted), trust the project, and its tool runs behind the approval gate.
-  await page.getByRole('button', { name: 'Account & usage' }).click();
+  await page.getByRole('button', { name: 'Settings' }).click(); // the sheet opens over the workspace
   await page.locator('#mcp-name').fill('fake');
   await page.locator('#mcp-command').fill(process.execPath);
   await page.locator('#mcp-args').fill(resolve('test/fixtures/mcp-echo.mjs'));
@@ -192,7 +188,7 @@ try {
     await expect(page.locator('#mcp-list')).toContainText('fake');
   }
   await expect(page.locator('#mcp-list')).not.toContainText('hunter2');
-  await page.getByRole('button', { name: 'Return to current workspace →' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'New chat' }).click(); // reopens the project with the server (trust is auto-answered in test mode)
   await expect(page.locator('#log .msg')).toHaveCount(0);
   script.push(call('m1', 'mcp__fake__echo', { text: 'ping' }), say('The server said hello.'));
@@ -201,6 +197,34 @@ try {
   await page.getByRole('button', { name: 'Allow', exact: true }).click();
   await expect(page.getByText('The server said hello.')).toBeVisible({ timeout: 30000 });
   await expect(page.getByText(secure ? /echo: ping \(secret arrived\)/ : /echo: ping \(secret missing\)/)).toBeAttached();
+  // Keyboard: Return and Esc answer an approval only from the card, never from the composer; an unanswered card times out.
+  script.push(call('k1', 'bash', { command: 'echo declined-by-escape' }), say('Skipped it.'));
+  await send('Run the first echo.');
+  const card = page.locator('.approve');
+  await expect(card).toBeVisible({ timeout: 30000 });
+  await expect(card).toContainText('Run this command?');
+  await page.waitForTimeout(700);
+  await page.getByLabel('Message').focus();
+  await page.keyboard.press('Enter'); // the composer is empty: nothing is sent, and the card is not answered
+  await page.keyboard.press('Escape');
+  await expect(card).toBeVisible();
+  await card.focus();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Skipped it.')).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('.tool.bash .state').last()).toHaveText('declined');
+  script.push(call('k2', 'bash', { command: 'echo allowed-by-return' }), say('Ran it.'));
+  await send('Run the second echo.');
+  await expect(card).toBeVisible({ timeout: 30000 });
+  await page.waitForTimeout(700);
+  await card.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Ran it.')).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('.tool.bash').last()).toContainText('allowed-by-return');
+  script.push(call('k3', 'bash', { command: 'echo never-runs' }), say('Gave up waiting.'));
+  await send('Run the third echo and then wait.');
+  await expect(page.getByText('Timed out waiting for you.')).toBeVisible({ timeout: 30000 }); // declined by the timeout, not by a click
+  await expect(page.getByText('Gave up waiting.')).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('.tool.bash').last().locator('.output')).toContainText('declined');
   const userData = join(temp, 'profile', 'pi');
   for (const name of await readdir(userData)) if (/^mcp/.test(name) && (await readFile(join(userData, name), 'utf8').catch(() => '')).includes('hunter2')) throw new Error(`${name} holds a plaintext secret`);
 
@@ -222,8 +246,8 @@ try {
   if (publikCalls.length !== 1 || publikCalls[0].model !== 'publik-fast') throw new Error('The Publik path did not use the selected tier');
   await page.getByRole('button', { name: 'Close project' }).click();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 850));
-  await page.screenshot({ path: resolve('artifacts/desktop-narrow.png'), fullPage: true });
-  console.log('PASS: sign-in gate, onboarding, own-key connect, Pi workspace, approved edit applied, declined command blocked, context chip, Think (reasoning effort + collapsible thinking), image attach and paste, sessions (name, list, rename, new, resume, fork), slash commands, MCP server (encrypted secret, trust, approval gate), per-task cost, close, provider switch, key redaction.');
+  await page.screenshot({ path: resolve('artifacts/desktop-narrow.png') });
+  console.log('PASS: sign-in gate, onboarding, own-key connect, Pi workspace, approved edit applied, declined command blocked, context chip, Think (reasoning effort + collapsible thinking), image attach and paste, sessions (name, list, rename, new, resume, fork), slash commands, MCP server (encrypted secret, trust, approval gate), keyboard approval (Esc, Return, composer-safe, timeout), per-task cost, close, provider switch, key redaction.');
 } finally {
   await app.close();
   upstream.closeAllConnections(); upstream.close();

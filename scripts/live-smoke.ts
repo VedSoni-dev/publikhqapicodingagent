@@ -38,7 +38,7 @@ try {
   const gate = await app.firstWindow();
   // With PUBLIK_API_KEY and a claimed wallet there is no gate screen: the first window is the app.
   const page = gate.url().startsWith('data:') ? await app.waitForEvent('window') : gate;
-  await expect(page.getByRole('heading', { name: 'Make something worth shipping.' })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByRole('heading', { name: 'Publik Code', level: 1 })).toBeVisible({ timeout: 30000 });
   await expect(page.getByText('Publik connected', { exact: true })).toBeVisible();
   await page.locator('#tier').selectOption(tier);
   await page.getByRole('button', { name: 'Choose a project folder' }).click();

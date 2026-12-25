@@ -39,7 +39,7 @@ try {
   const fresh = join(root, 'home');
   ({ app } = await open(baseEnv({ HOME: fresh, XDG_CONFIG_HOME: join(fresh, '.config') }), 'fresh'));
   let page = await app.firstWindow();
-  await expect(page.getByRole('heading', { name: 'Make something worth shipping.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Publik Code', level: 1 })).toBeVisible();
   await pause(400);
   await shot(page, '01-first-run.png');
   // 5) Settings: bring your own key (OpenAI-compatible endpoint). Nothing is saved.
