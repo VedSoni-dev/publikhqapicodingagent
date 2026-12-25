@@ -19,6 +19,7 @@ const pending = new Map<string, { tool: string; resolve: (ok: boolean) => void }
 const alwaysAllow = new Set<string>();
 let gateway: Awaited<ReturnType<typeof startGateway>> | undefined;
 let busy = false;
+let choosing = false; // a folder dialog is open
 let quitting = false;
 let workspace: string | null = null;
 let own: { apiKey: string; baseURL: string; model: string } | null = null;
@@ -130,6 +131,18 @@ async function refreshWallet() {
   notify();
   return publicState();
 }
+/** The folder picker, plus a confirmation when a session is already open. Undefined when the person cancels. */
+async function chooseFolder(): Promise<string | undefined> {
+  const selected = process.env.PUBLIK_CODE_TEST_WORKSPACE && process.env.PUBLIK_CODE_TEST === '1'
+    ? { canceled: false, filePaths: [process.env.PUBLIK_CODE_TEST_WORKSPACE] }
+    : await dialog.showOpenDialog(window, { title: 'Open a project you trust', properties: ['openDirectory', 'createDirectory'] });
+  if (selected.canceled || !selected.filePaths[0]) return undefined;
+  if (engine) {
+    const result = await dialog.showMessageBox(window, { type: 'question', message: 'Stop the current coding session and open another project?', buttons: ['Cancel', 'Open project'], defaultId: 0, cancelId: 0 });
+    if (result.response !== 1) return undefined;
+  }
+  return selected.filePaths[0];
+}
 async function launch(selectedTier: string, mode: 'continue' | 'new' = 'continue', folder?: string) {
   if (busy) throw new Error('The coding engine is already starting.');
   if (!TIERS.includes(selectedTier as Tier)) throw new Error('Choose a valid Publik tier.');
@@ -137,15 +150,10 @@ async function launch(selectedTier: string, mode: 'continue' | 'new' = 'continue
   if (provider.kind === 'needs_own_key') throw new Error('Connect Publik or your own API first.');
   let target = folder;
   if (!target) {
-    const selected = process.env.PUBLIK_CODE_TEST_WORKSPACE && process.env.PUBLIK_CODE_TEST === '1'
-      ? { canceled: false, filePaths: [process.env.PUBLIK_CODE_TEST_WORKSPACE] }
-      : await dialog.showOpenDialog(window, { title: 'Open a project you trust', properties: ['openDirectory', 'createDirectory'] });
-    if (selected.canceled || !selected.filePaths[0]) return publicState();
-    target = selected.filePaths[0];
-    if (engine) {
-      const result = await dialog.showMessageBox(window, { type: 'question', message: 'Stop the current coding session and open another project?', buttons: ['Cancel', 'Open project'], defaultId: 0, cancelId: 0 });
-      if (result.response !== 1) return publicState();
-    }
+    if (choosing) return publicState(); // a second click while a dialog is open must not stack another one
+    choosing = true;
+    try { target = await chooseFolder(); } finally { choosing = false; }
+    if (!target) return publicState();
   }
   busy = true; notify();
   try {
@@ -232,7 +240,8 @@ app.whenReady().then(async () => {
     if (!engine) throw new Error('Open a project first.');
     if (typeof text !== 'string' || !text.trim()) return publicState();
     payment = null; notify();
-    void engine.prompt(text.slice(0, 200_000));
+    // The turn's outcome reaches the UI as engine events; a rejection here must not become an unhandled one.
+    void engine.prompt(text.slice(0, 200_000)).catch(error => emit({ type: 'error', message: error instanceof Error ? error.message : 'The request failed.' }));
     return publicState();
   });
   register('abort', async () => { for (const p of pending.values()) p.resolve(false); pending.clear(); await engine?.abort(); return publicState(); });

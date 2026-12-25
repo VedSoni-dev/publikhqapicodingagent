@@ -13,7 +13,7 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
 export const APP_SLUG = "publik-code";
-export const APP_VERSION = "0.1.0";
+export const APP_VERSION = "0.1.1";
 /** false: the app calls no model. It still signs in and counts users; it skips the plan screen. */
 export const USES_AI = true;
 const ORIGIN = process.env.PUBLIK_ORIGIN || "https://publikhq.com"; // PUBLIK_ORIGIN: tests only
@@ -171,7 +171,9 @@ export async function ensureSignedIn(ui: GateUI = terminalUI()): Promise<{ key: 
       if (a === "timeout") { signNote = "No sign-in after 10 minutes. Click Sign in with publik to try again."; signPoll = false; }
       continue;
     }
-    let choice: Choice | null = USES_AI ? readCredential()?.choice ?? null : null;
+    // PUBLIK_API_KEY overrides the stored choice in resolveProvider(), and with no credential file there is nowhere to save an
+    // answer, so asking would repeat on every launch: the environment key means "pay with publik".
+    let choice: Choice | null = USES_AI ? (process.env.PUBLIK_API_KEY ? "publik" : readCredential()?.choice ?? null) : null;
     if (USES_AI && !choice) {
       if (w.plan.kind !== "none" || w.balance_micros > 0) { planNote = null; planPoll = false; } // the plan is there: Connect your plan
       const a = await ask(ui, gateScreen("choose", w, planNote), c.key, planPoll ? (x) => x.plan.kind !== "none" || x.balance_micros > 0 : undefined);
