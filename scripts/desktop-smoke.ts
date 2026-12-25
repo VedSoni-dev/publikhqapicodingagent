@@ -82,6 +82,7 @@ try {
   if (calls !== 4) throw new Error(`Expected 4 model calls, saw ${calls}`);
   await mkdir('artifacts', { recursive: true });
   await page.screenshot({ path: resolve('artifacts/desktop-workspace.png') });
+  await expect(page.locator('#abort')).toBeHidden(); // the turn settled: no stuck Stop button
   await page.getByRole('button', { name: 'Close project' }).click();
   await expect(page.locator('#home')).toBeVisible();
   await expect(page.locator('#running-actions')).toBeHidden();

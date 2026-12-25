@@ -4,6 +4,8 @@ let tab = 'publik';
 let working = false;
 let shownOwn = null;
 const dollars = micros => `$${(micros / 1e6).toFixed(2)}`;
+// x-publik-balance is a whole number of micro-dollars; show dollars, and anything else (a pre-formatted value) as it came.
+const money = value => /^\d+$/.test(String(value)) ? dollars(Number(value)) : String(value);
 let render = function (next) {
   state = next;
   $('project').textContent = state.workspace || 'Your laptop. Your projects.';
@@ -18,7 +20,7 @@ let render = function (next) {
   $('open-project').firstChild.textContent = state.busy ? 'Starting coding engine… ' : 'Choose a project folder ';
   $('tier-label').hidden = state.provider === 'own';
   $('running-actions').hidden = !state.running;
-  $('balance').textContent = state.balanceHeader ? `${state.balanceHeader} of Publik balance` : state.balanceMicros === null ? 'Refresh to check balance' : `${dollars(state.balanceMicros)}${state.balanceMicros === 0 && !state.linked ? ' · link this computer' : ' of Publik balance'}`;
+  $('balance').textContent = state.balanceHeader ? `${money(state.balanceHeader)} of Publik balance` : state.balanceMicros === null ? 'Refresh to check balance' : `${dollars(state.balanceMicros)}${state.balanceMicros === 0 && !state.linked ? ' · link this computer' : ' of Publik balance'}`;
   $('cost').textContent = state.cost || '';
   $('link-account').firstChild.textContent = state.linked ? 'Add a plan or pack ' : 'Link this computer & pick a plan ';
   $('payment').hidden = !state.payment;
@@ -83,7 +85,11 @@ const toolCards = new Map();
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const scroll = () => { log.scrollTop = log.scrollHeight; };
 const short = (value, n = 80) => { const t = String(value ?? ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-function setStreaming(on) { streaming = on; $('abort').hidden = !on; $('send').disabled = on && false; $('workspace').classList.toggle('busy', on); }
+function setStreaming(on) {
+  streaming = on; $('abort').hidden = !on; $('workspace').classList.toggle('busy', on);
+  // A turn that ended (finished, stopped, or the session was replaced) cannot be waiting on anyone: drop stale Allow/Decline bars.
+  if (!on) for (const bar of log.querySelectorAll('.approve')) { bar.closest('.tool')?.classList.remove('asking'); bar.remove(); }
+}
 function addMessage(role, text) {
   $('empty').hidden = true;
   const m = el('div', `msg ${role}`); const body = el('div', 'body', text); m.append(body); log.append(m); scroll(); return body;
@@ -158,7 +164,7 @@ window.publik.onEngine(event => {
 });
 window.publik.onHistory(messages => {
   for (const n of [...log.querySelectorAll('.msg,.tool')]) n.remove();
-  toolCards.clear(); currentText = null; $('empty').hidden = messages.length > 0;
+  toolCards.clear(); currentText = null; setStreaming(false); $('empty').hidden = messages.length > 0;
   const textOf = c => typeof c === 'string' ? c : (c || []).filter(p => p.type === 'text').map(p => p.text).join('');
   for (const m of messages) {
     if (m.role === 'user') addMessage('user', textOf(m.content));
@@ -189,7 +195,7 @@ render = next => {
   $('ws-provider').textContent = next.provider === 'own' ? `Your API · ${next.own?.model ?? ''}` : 'Publik';
   $('ws-tier').hidden = next.provider === 'own';
   if (next.tier) $('ws-tier').value = next.tier;
-  $('ws-balance').textContent = next.provider === 'publik' ? (next.balanceHeader ? `Balance ${next.balanceHeader}` : next.balanceMicros != null ? `Balance ${dollars(next.balanceMicros)}` : '') : '';
+  $('ws-balance').textContent = next.provider === 'publik' ? (next.balanceHeader ? `Balance ${money(next.balanceHeader)}` : next.balanceMicros != null ? `Balance ${dollars(next.balanceMicros)}` : '') : '';
   $('ws-payment').hidden = !next.payment;
   $('ws-payment-message').textContent = next.payment?.message || '';
   $('ws-payment-link').hidden = !next.payment?.url;
