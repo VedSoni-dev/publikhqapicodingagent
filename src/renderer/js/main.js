@@ -3,8 +3,10 @@ import { initTranscript } from './transcript.js';
 import { initComposer } from './composer.js';
 import { initSessions } from './sessions.js';
 import { initHome } from './home.js';
+import { initMcp } from './mcp.js';
 
 initTranscript();
 initComposer();
 initSessions();
 initHome();
+initMcp();

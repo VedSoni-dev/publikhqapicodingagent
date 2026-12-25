@@ -3,7 +3,7 @@
  *  connection, Pi workspace, an approved edit that lands on disk, a declined command, shutdown. */
 import { _electron as electron, expect } from '@playwright/test';
 import { createServer } from 'node:http';
-import { mkdtemp, rm, mkdir, realpath, writeFile, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, realpath, writeFile, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -60,6 +60,7 @@ env.PUBLIK_ORIGIN = `http://127.0.0.1:${(publik.address() as any).port}`; env.PU
 env.HOME = temp; env.XDG_CONFIG_HOME = join(temp, '.config'); env.LOCALAPPDATA = join(temp, 'AppData');
 env.PUBLIK_CODE_TEST = '1';
 env.PUBLIK_CODE_TEST_WORKSPACE = workspace;
+env.PUBLIK_CODE_TEST_MCP_TRUST = 'yes'; // answers the per-project MCP trust prompt in test mode only
 const executablePath = process.env.PUBLIK_CODE_PACKAGED_EXECUTABLE;
 const app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: [...(executablePath ? [] : ['.']), `--user-data-dir=${join(temp, 'profile')}`], env });
 try {
@@ -167,6 +168,27 @@ try {
   await page.getByLabel('Message').press('Enter');
   await expect(page.getByText('Nothing to compact yet: the chat is still short.')).toBeVisible({ timeout: 30000 });
   await expect(page.getByText('Conversation compacted.')).toHaveCount(0);
+  // MCP: add a local server in Settings (its secret goes in encrypted), trust the project, and its tool runs behind the approval gate.
+  await page.getByRole('button', { name: 'Account & usage' }).click();
+  await page.locator('#mcp-name').fill('fake');
+  await page.locator('#mcp-command').fill(process.execPath);
+  await page.locator('#mcp-args').fill(resolve('test/fixtures/mcp-echo.mjs'));
+  await page.locator('#mcp-env').fill('FAKE_SECRET=hunter2');
+  await page.getByRole('button', { name: 'Save server' }).click();
+  await expect(page.locator('#mcp-list')).toContainText('Secrets stored: env FAKE_SECRET');
+  await expect(page.locator('#mcp-list')).not.toContainText('hunter2');
+  await page.getByRole('button', { name: 'Return to current workspace →' }).click();
+  await page.getByRole('button', { name: 'New chat' }).click(); // reopens the project with the server (trust is auto-answered in test mode)
+  await expect(page.locator('#log .msg')).toHaveCount(0);
+  script.push(call('m1', 'mcp__fake__echo', { text: 'ping' }), say('The server said hello.'));
+  await send('Use the fake server.');
+  await expect(page.getByText('Allow mcp__fake__echo?')).toBeVisible({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Allow', exact: true }).click();
+  await expect(page.getByText('The server said hello.')).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText(/echo: ping \(secret arrived\)/)).toBeAttached();
+  const userData = join(temp, 'profile', 'pi');
+  for (const name of await readdir(userData)) if (/^mcp/.test(name) && (await readFile(join(userData, name), 'utf8').catch(() => '')).includes('hunter2')) throw new Error(`${name} holds a plaintext secret`);
+
   await page.getByRole('button', { name: 'Close project' }).click();
   await expect(page.locator('#home')).toBeVisible();
   await expect(page.locator('#running-actions')).toBeHidden();
@@ -186,7 +208,7 @@ try {
   await page.getByRole('button', { name: 'Close project' }).click();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 850));
   await page.screenshot({ path: resolve('artifacts/desktop-narrow.png'), fullPage: true });
-  console.log('PASS: sign-in gate, onboarding, own-key connect, Pi workspace, approved edit applied, declined command blocked, context chip, Think (reasoning effort + collapsible thinking), image attach and paste, sessions (name, list, rename, new, resume, fork), slash commands, per-task cost, close, provider switch, key redaction.');
+  console.log('PASS: sign-in gate, onboarding, own-key connect, Pi workspace, approved edit applied, declined command blocked, context chip, Think (reasoning effort + collapsible thinking), image attach and paste, sessions (name, list, rename, new, resume, fork), slash commands, MCP server (encrypted secret, trust, approval gate), per-task cost, close, provider switch, key redaction.');
 } finally {
   await app.close();
   upstream.closeAllConnections(); upstream.close();

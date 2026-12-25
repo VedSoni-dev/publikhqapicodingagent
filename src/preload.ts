@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('publik', {
   setThink: (level: string) => invoke('set-think', level), compact: () => invoke('compact'), setName: (name: string) => invoke('set-name', name),
   sessions: () => invoke('sessions'), resumeSession: (path: string) => invoke('resume-session', path),
   forkSession: (path: string) => invoke('fork-session', path), renameSession: (path: string, name: string) => invoke('rename-session', path, name),
+  mcpList: () => invoke('mcp-list'), mcpSave: (input: unknown) => invoke('mcp-save', input), mcpRemove: (name: string) => invoke('mcp-remove', name),
+  mcpToggle: (name: string, enabled: boolean) => invoke('mcp-toggle', name, enabled), mcpUntrust: () => invoke('mcp-untrust'),
   setTier: (tier: string) => invoke('set-tier', tier), newChat: () => invoke('new-chat'),
   onEngine: (callback: (value: unknown) => void) => ipcRenderer.on('engine', (_event, value) => callback(value)),
   onHistory: (callback: (value: unknown) => void) => ipcRenderer.on('history', (_event, value) => callback(value)),

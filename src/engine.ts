@@ -45,6 +45,8 @@ export interface EngineOptions {
   /** Start a new session that is a copy of this one (from listSessions). */
   forkPath?: string;
   thinking?: ThinkLevel;
+  /** MCP servers to connect, secrets already resolved in memory (see mcp-store.ts). Empty/absent: no MCP at all. */
+  mcpServers?: Record<string, Record<string, unknown>>;
 }
 
 export const THINK_LEVELS = ['off', 'low', 'high'] as const;
@@ -152,12 +154,16 @@ export async function startEngine(options: EngineOptions) {
       return ok ? undefined : { block: true, reason: 'The user declined this action.' };
     });
   };
+  // MCP: Pi's own MCP extension, fed from memory (never from a project file). Tools are exposed directly so each
+  // one is an ordinary Pi tool call, which means the approval gate above sees every MCP call by name.
+  const mcpEntries = Object.entries(options.mcpServers ?? {}).map(([name, config]) => ({ name, config: { ...config, exposure: 'direct' } as any, source: 'publik-code', scope: 'global' as const }));
+  const mcpFactories = mcpEntries.length ? [pi.createMcpExtension({ loadConfig: () => ({ servers: mcpEntries, errors: [] }), logPath: join(agentDir, 'mcp.log'), startupWaitMs: 15_000 })] : [];
   const resourceLoader = new pi.DefaultResourceLoader({
     cwd: options.cwd, agentDir, settingsManager,
     // Project-supplied extensions/skills/prompts are executable or instruction-bearing; the desktop
     // app does not load them. AGENTS.md / CLAUDE.md context files still load, as in Pi.
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true,
-    extensionFactories: [{ name: 'publik-code-approvals', factory: gate } as any],
+    extensionFactories: [{ name: 'publik-code-approvals', factory: gate } as any, ...mcpFactories],
     appendSystemPrompt: [SYSTEM_APPEND],
   });
   await resourceLoader.reload();
@@ -169,7 +175,7 @@ export async function startEngine(options: EngineOptions) {
     : pi.SessionManager.continueRecent(options.cwd, sessionDir);
   const { session } = await pi.createAgentSession({
     cwd: options.cwd, agentDir, model, thinkingLevel: options.thinking ?? 'off', modelRuntime, resourceLoader,
-    tools: ENGINE_TOOLS, sessionManager, settingsManager,
+    tools: mcpEntries.length ? [...ENGINE_TOOLS, 'mcp__*'] : ENGINE_TOOLS, sessionManager, settingsManager,
   });
   await session.bindExtensions?.({} as any);
 
@@ -231,7 +237,12 @@ export async function startEngine(options: EngineOptions) {
       if (options.provider !== 'publik' || !next) throw new Error('Choose a Publik model tier.');
       await session.setModel(next);
     },
-    stop: async () => { unsubscribe(); await session.abort().catch(() => {}); session.dispose(); },
+    stop: async () => {
+      unsubscribe(); await session.abort().catch(() => {});
+      // Tell extensions the session is ending (this is what closes MCP server connections and their child processes), as Pi's own runtime does.
+      await Promise.race([session.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' } as any), new Promise(r => setTimeout(r, 5000))]).catch(() => {});
+      session.dispose();
+    },
   };
 }
 export type Engine = Awaited<ReturnType<typeof startEngine>>;

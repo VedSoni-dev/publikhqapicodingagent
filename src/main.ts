@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startGateway, safeLink, validateBaseURL, type GatewayEvent } from './gateway';
 import { startEngine, listSessions, renameSession, cleanImages, TIERS, THINK_LEVELS, type Engine, type EngineEvent, type Tier, type ThinkLevel } from './engine';
 import { createCostTracker, formatMicros } from './cost';
+import { createMcpStore, type McpStore } from './mcp-store';
 import { APP_SLUG, APP_VERSION, ensureSignedIn, resolveProvider, readCredential, setChoice, type GateAction, type GateScreen, type GateUI } from './publik';
 
 /** Shown next to "Connect Publik" on the home screen. */
@@ -18,6 +19,8 @@ let engine: Engine | undefined;
 let tier: Tier = 'publik-balanced';
 let thinking: ThinkLevel = 'off';
 let costs = createCostTracker();
+let mcp: McpStore;
+let mcpActive: string[] = [];
 let engineInfo: { sessionPath: string | null; name: string | null; contextFiles: string[] } | null = null;
 const pending = new Map<string, { tool: string; resolve: (ok: boolean) => void }>();
 const alwaysAllow = new Set<string>();
@@ -100,7 +103,7 @@ function publicState() {
     balanceMicros: walletBalance,
     balanceHeader: meter?.balance ?? null, chargeMicros: meter?.charge ?? null,
     cost: (() => { const c = costs.snapshot(); return c.turnMicros === null && !c.sessionMicros ? null : `Last task ${c.turnMicros === null ? 'n/a' : formatMicros(c.turnMicros)} · this chat ${formatMicros(c.sessionMicros)}`; })(),
-    thinking, sessionName: engineInfo?.name ?? null, contextFiles: contextLabels(),
+    thinking, mcpActive, sessionName: engineInfo?.name ?? null, contextFiles: contextLabels(),
     linked: claimed,
     accountLink: accountLink ?? safeLink(c?.claim_url),
     payment, workspace, running: Boolean(engine), busy, notice: lastNotice, tier,
@@ -152,6 +155,23 @@ async function chooseFolder(): Promise<string | undefined> {
   }
   return selected.filePaths[0];
 }
+/** MCP servers start programs or reach out to services, so a project must be trusted explicitly, once, before any run for it. */
+async function mcpForProject(folder: string): Promise<Record<string, Record<string, unknown>> | undefined> {
+  const servers = mcp.resolve();
+  const names = Object.keys(servers);
+  if (!names.length) return undefined;
+  if (!mcp.isTrusted(folder)) {
+    const testAnswer = process.env.PUBLIK_CODE_TEST === '1' ? process.env.PUBLIK_CODE_TEST_MCP_TRUST : undefined;
+    const yes = testAnswer ? testAnswer === 'yes' : (await dialog.showMessageBox(window, {
+      type: 'warning', message: `Run ${names.length} MCP server${names.length === 1 ? '' : 's'} in this project?`,
+      detail: `${names.map(n => mcp.describe(n)).join('\n')}\n\nMCP servers run programs or connect to services with your account's permissions, and start as soon as the project opens. Every tool call they offer still asks you first. Only trust servers you added yourself.`,
+      buttons: ['Don\'t use MCP here', 'Trust this project'], defaultId: 0, cancelId: 0,
+    })).response === 1;
+    if (!yes) return undefined;
+    mcp.trust(folder);
+  }
+  return servers;
+}
 async function launch(selectedTier: string, mode: 'continue' | 'new' = 'continue', folder?: string, which: { resumePath?: string; forkPath?: string } = {}) {
   if (busy) throw new Error('The coding engine is already starting.');
   if (!TIERS.includes(selectedTier as Tier)) throw new Error('Choose a valid Publik tier.');
@@ -168,6 +188,8 @@ async function launch(selectedTier: string, mode: 'continue' | 'new' = 'continue
   try {
     await stopEngine();
     workspace = realpathSync(target);
+    const mcpServers = await mcpForProject(workspace);
+    mcpActive = mcpServers ? Object.keys(mcpServers) : [];
     tier = selectedTier as Tier;
     gateway = await startGateway({ baseURL: provider.baseURL, apiKey: provider.apiKey, publik: provider.kind === 'publik', onEvent: event => {
       if (event.type === 'meter') {
@@ -180,7 +202,7 @@ async function launch(selectedTier: string, mode: 'continue' | 'new' = 'continue
     } });
     engine = await startEngine({
       cwd: workspace, dataDir: app.getPath('userData'), gatewayURL: gateway.baseURL, gatewayToken: gateway.token,
-      provider: provider.kind === 'own' ? 'own' : 'publik', model: provider.kind === 'own' ? own!.model : tier, session: mode, thinking, ...which,
+      provider: provider.kind === 'own' ? 'own' : 'publik', model: provider.kind === 'own' ? own!.model : tier, session: mode, thinking, mcpServers, ...which,
       approve: request => {
         if (alwaysAllow.has(request.tool)) return Promise.resolve(true);
         return new Promise<boolean>(resolve => { pending.set(request.id, { tool: request.tool, resolve }); emit({ type: 'approval', ...request }); });
@@ -210,6 +232,7 @@ app.whenReady().then(async () => {
   walletBalance = gate.wallet.balance_micros;
   accountLink = safeLink(gate.wallet.top_up_url);
   loadOwn();
+  mcp = createMcpStore({ dir: join(app.getPath('userData'), 'pi'), cipher: { available: () => safeStorage.isEncryptionAvailable(), encrypt: t => safeStorage.encryptString(t), decrypt: b => safeStorage.decryptString(b) } });
   window = new BrowserWindow({ width: 1240, height: 840, minWidth: 720, minHeight: 640, title: 'Publik Code', backgroundColor: '#f6f4ef', webPreferences: { preload: join(root, 'dist/preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   gatePassed = true; gateWindow?.destroy(); // the app's window exists now, so closing the gate does not quit
   window.webContents.on('will-navigate', event => event.preventDefault());
@@ -298,6 +321,12 @@ app.whenReady().then(async () => {
     if (engine) engineInfo = engine.info();
     notify();
   });
+  const mcpView = () => ({ servers: mcp.list(), active: mcpActive, trusted: workspace ? mcp.isTrusted(workspace) : null, encryption: safeStorage.isEncryptionAvailable(), running: Boolean(engine) });
+  register('mcp-list', async () => mcpView());
+  register('mcp-save', async (input: any) => { mcp.save(input); return mcpView(); });
+  register('mcp-remove', async (name: unknown) => { if (typeof name !== 'string') throw new Error('Choose a server.'); mcp.remove(name); return mcpView(); });
+  register('mcp-toggle', async (name: unknown, enabled: unknown) => { if (typeof name !== 'string') throw new Error('Choose a server.'); mcp.setEnabled(name, enabled === true); return mcpView(); });
+  register('mcp-untrust', async () => { if (workspace) mcp.untrust(workspace); return mcpView(); });
   register('home', showHome);
   register('resume', showWorkspace);
   register('stop', async () => { await stopEngine(); showHome(); return publicState(); });

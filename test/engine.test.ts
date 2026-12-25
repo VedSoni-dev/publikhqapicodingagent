@@ -232,3 +232,23 @@ test('context chip: AGENTS.md and CLAUDE.md are reported; compact works; the cos
   assert.equal(formatMicros(1234), '$0.0012');
   assert.equal(formatMicros(250000), '$0.25');
 });
+
+test('MCP: a configured stdio server\'s tool runs through the same approval gate, with its secret delivered in memory only', async t => {
+  const replies = [toolCall('m1', 'mcp__fake__echo', { text: 'ping' }), toolCall('m2', 'mcp__fake__echo', { text: 'second' }), text('The server said hello.')];
+  const seen: any[] = [];
+  const asked: ApprovalRequest[] = [];
+  const fixture = new URL('./fixtures/mcp-echo.mjs', import.meta.url).pathname;
+  let answers = [true, false];
+  const { events, engine, dir } = await rig(t, (_req, res, body) => { seen.push(body); sse(res, replies.shift() ?? text('extra')); },
+    async r => { asked.push(r); return answers.shift() ?? false; },
+    { mcpServers: { fake: { command: process.execPath, args: [fixture], env: { FAKE_SECRET: 'hunter2' } } } });
+  await engine.prompt('Use the fake server.');
+  assert.ok(seen[0].tools.some((tool: any) => tool.function.name === 'mcp__fake__echo'), 'the MCP tool is declared to the model');
+  assert.deepEqual(asked.map(a => a.tool), ['mcp__fake__echo', 'mcp__fake__echo']); // approval asked for each MCP call
+  const ends = events.filter(e => e.type === 'tool_end') as any[];
+  assert.match(ends[0].output, /echo: ping \(secret arrived\)/);
+  assert.equal(ends[1].isError, true); // declined
+  const { readdirSync, readFileSync: read } = await import('node:fs');
+  const files = (function walk(d: string): string[] { return readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]); })(dir);
+  assert.ok(files.every(f => !read(f, 'utf8').includes('hunter2')), 'the secret is never written under the data folder');
+});

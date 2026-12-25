@@ -23,6 +23,17 @@
 <form id="own-panel" hidden><p class="description">Connect an OpenAI-compatible API or a local model server.</p><label>API base URL<input id="base-url" type="url" value="https://api.openai.com/v1" required spellcheck="false"></label><label>API key<input id="api-key" type="password" placeholder="Your API key" required autocomplete="off"></label><p id="own-saved" class="hint" role="status" hidden></p><label>Model ID<input id="own-model" type="text" placeholder="Model ID from your provider" required spellcheck="false"></label><label class="check"><input id="remember" type="checkbox" checked> Remember securely on this computer</label><button class="primary" type="submit">Save connection <span>→</span></button></form>
 </div>
 <div class="card"><div class="card-heading"><span class="step">02</span><h2>Open your project</h2></div><label id="tier-label">Model tier<select id="tier"><option value="publik-balanced">Balanced · everyday coding</option><option value="publik-fast">Fast · simple tasks, lowest cost</option><option value="publik-smart">Smart · harder tasks, linked account required</option></select></label><p class="hint">The agent can read your project. It asks before editing files or running commands. Open a folder you trust.</p><button id="open-project" class="primary dark" disabled>Choose a project folder <span>→</span></button><div id="running-actions" hidden><button id="resume" class="quiet">Return to current workspace →</button><button id="stop" class="quiet danger">Stop workspace</button></div></div>
+<div class="card" id="mcp-card"><div class="card-heading"><span class="step">03</span><h2>Tools (MCP servers)</h2><span id="mcp-status" class="badge" hidden></span></div>
+<p class="hint">Optional. Add Model Context Protocol servers so the agent can use more tools. A server starts only in a project you trust, and every MCP tool call asks for approval like an edit does. Changes apply the next time a project opens or on New chat. Secrets are stored encrypted by your operating system, never in plain text.</p>
+<div id="mcp-note" class="notice" role="status" hidden></div><ul id="mcp-list" class="mcp-list"></ul>
+<form id="mcp-form" class="mcp-form"><label>Name<input id="mcp-name" required maxlength="40" pattern="[A-Za-z0-9_-]+" spellcheck="false" placeholder="filesystem"></label>
+<label>Kind<select id="mcp-kind"><option value="stdio">Local command</option><option value="http">Remote URL</option></select></label>
+<label id="mcp-command-label">Command<input id="mcp-command" spellcheck="false" placeholder="npx"></label>
+<label id="mcp-args-label">Arguments, one per line<textarea id="mcp-args" rows="3" spellcheck="false" placeholder="-y&#10;@modelcontextprotocol/server-filesystem&#10;."></textarea></label>
+<label id="mcp-env-label">Environment, NAME=value per line (stored encrypted)<textarea id="mcp-env" rows="2" spellcheck="false" autocomplete="off"></textarea></label>
+<label id="mcp-url-label" hidden>Server URL<input id="mcp-url" type="url" spellcheck="false" placeholder="https://example.com/mcp"></label>
+<label id="mcp-headers-label" hidden>Headers, Name: value per line (stored encrypted)<textarea id="mcp-headers" rows="2" spellcheck="false" autocomplete="off"></textarea></label>
+<button class="primary dark" type="submit">Save server</button></form></div>
 </section>
 <footer><span>Runs on your laptop. Model requests go to your chosen provider.</span><button id="source" class="link">Open source ↗</button></footer>
 </main>
