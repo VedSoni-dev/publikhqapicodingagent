@@ -1,6 +1,10 @@
-# Validation — 0.2.0
+# Validation — 0.3.0
 
 Verified on Apple Silicon macOS, December 25, 2026 (0.1.0 notes below were verified November 10, 2026).
+
+## 0.3.0 (design pass)
+- `npm run typecheck`, `npm test` 41/41 (adds renderer logic: diff numbering, shell risk hints, error wording), `npm run test:desktop` (adds keyboard approval and timeout), `npm run check:contrast` (light and dark). No live model call was made.
+- Every screen and state captured in light and dark from the real app against scripted local servers (`scripts/capture-design.ts`).
 
 ## 0.2.0
 - `npm run typecheck`; `npm test` 34/34 (adds: Think levels and reasoning events, image input and cleaning, sessions list/rename/resume/fork, context files, compaction, cost tracker incl. the live header shape, MCP through the approval gate with an in-memory secret, MCP store encryption/validation/trust, gateway image-size passthrough and `include_reasoning`); `npm run test:desktop` (gate-smoke + desktop-smoke) passes from source **and against the packaged 0.2.0 app**, and covers Think, image attach and paste, sessions, slash commands, the MCP Settings card with a real stdio server, and the cost line.
