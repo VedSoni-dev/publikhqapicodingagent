@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { preflight, step, track } from './smoke-guard.js';
 
 const temp = await realpath(await mkdtemp(join(tmpdir(), 'publik-code-gate-')));
 let claimed = false; const hits: string[] = [];
@@ -31,14 +32,18 @@ for (const k of ['ELECTRON_RUN_AS_NODE', 'PUBLIK_API_KEY', 'PUBLIK_SELF_TEST', '
 Object.assign(env, { HOME: temp, XDG_CONFIG_HOME: join(temp, '.config'), LOCALAPPDATA: join(temp, 'AppData'),
   PUBLIK_ORIGIN: `http://127.0.0.1:${port}`, PUBLIK_APP_TOKEN: 'pat_gate_smoke_not_real', PUBLIK_CODE_TEST: '1' });
 const executablePath = process.env.PUBLIK_CODE_PACKAGED_EXECUTABLE;
-const launch = () => electron.launch({ ...(executablePath ? { executablePath } : {}), args: [...(executablePath ? [] : ['.']), `--user-data-dir=${join(temp, 'profile')}`], env });
+preflight(Boolean(executablePath));
+const launch = () => electron.launch({ ...(executablePath ? { executablePath } : {}), args: [...(executablePath ? [] : ['.']), `--user-data-dir=${join(temp, 'profile')}`], env }).then(track);
 
-let app = await launch();
+let app = await step('launch app (first run)', launch);
 try {
-  const gate = await app.firstWindow();
+  const gate = await step('first window shows the sign-in gate', () => app.firstWindow());
+  await step('gate content', async () => {
   await expect(gate.getByRole('heading', { name: 'Sign in with publik' })).toBeVisible();
   await expect(gate.getByText('This app uses your publik account.')).toBeVisible();
   if (app.windows().length !== 1) throw new Error('An app window opened before the sign-in');
+  });
+  await step('sign in, choose plan, open app window, telemetry', async () => {
   await gate.getByRole('link', { name: 'Sign in with publik' }).click({ noWaitAfter: true }); // the gate cancels the navigation itself
   await expect(gate.getByText('Waiting for you to sign in in your browser.')).toBeVisible();
   claimed = true; // the person finished signing in in their browser
@@ -48,17 +53,20 @@ try {
   await expect(main.getByRole('heading', { name: 'Make something worth shipping.' })).toBeVisible();
   await expect.poll(() => app.windows().length).toBe(1);
   await expect.poll(() => hits.some(h => h === 'POST /api/v1/telemetry bearer')).toBe(true);
+  });
 } finally { await app.close(); }
 
 // Signed out on publik's side again: the gate comes back, and closing it quits the app.
 claimed = false;
-app = await launch();
+app = await step('launch app (signed out again)', launch);
 try {
+  await step('gate returns and closing it quits the app', async () => {
   const gate = await app.firstWindow();
   await expect(gate.getByRole('heading', { name: 'Sign in with publik' })).toBeVisible(); // signed out again on the server
   const closed = app.waitForEvent('close');
   await gate.close();
   await closed;
+  });
 } finally { await app.close().catch(() => {}); }
 
 publik.closeAllConnections(); publik.close();

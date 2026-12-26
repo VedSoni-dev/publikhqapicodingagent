@@ -7,6 +7,7 @@ Verified locally on Apple Silicon macOS, October 5, 2026:
 - The pinned OpenCode 1.18.34 engine completes a mocked streaming conversation with an actual local file-read tool and a tool-result round trip.
 - Electron onboarding, provider switching, session-only credentials, renderer credential redaction, embedded engine view, and shutdown pass automated UI tests.
 - The packaged macOS app passes the same desktop smoke test.
+  - Run it with `PUBLIK_CODE_PACKAGED_EXECUTABLE="release/mac-arm64/Publik Code.app/Contents/MacOS/Publik Code" npx tsx scripts/gate-smoke.ts`. Every step is logged to stderr before it starts and has a timeout (`PUBLIK_SMOKE_STEP_TIMEOUT_MS`, default 90000; overall `PUBLIK_SMOKE_TOTAL_TIMEOUT_MS`, default 600000) that kills the app. A stuck step usually means a Keychain/GUI prompt nobody can click. On macOS the packaged run refuses to start while the screen is locked (`PUBLIK_SMOKE_ALLOW_LOCKED=1` overrides).
 - macOS ARM64 DMG/ZIP and Windows x64 NSIS installer builds complete. The Windows package contains a PE32+ x86-64 OpenCode executable.
 - Dependency audit reports zero known vulnerabilities at verification time.
 - Desktop and narrow-window visual reviews completed; narrow text spacing was corrected.
